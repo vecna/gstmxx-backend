@@ -44,6 +44,7 @@ npm start / npm run dev / npm run debug
     │   ├── data/followers.json
     │   ├── data/fedify-kv.json
     │   ├── data/digests.json
+    │   ├── data/fuzzer-results/*.json
     │   └── storage/{incoming,approved,thumbnails}/
     ├── postStore.js -> debugLog.js
     ├── uploadStore.js -> debugLog.js
@@ -63,6 +64,7 @@ npm start / npm run dev / npm run debug
     │   └── services/news.js -> services/preview.js
     ├── routes/feeds.js -> services/xml.js
     ├── routes/latest.js -> services/news.js
+    ├── routes/fuzzer-results.js -> fuzzerResultStore.js
     ├── services/cleanup.js -> services/media.js
     ├── services/likes.js
     ├── services/preview.js
@@ -155,6 +157,33 @@ objects for `/api/announce/:handle`.
 `client-interface/.keep` has no code content, but it preserves the optional
 static-client directory that `server.js` mounts ahead of backend routes when a
 client build is present.
+
+## Local Fuzzer beta results
+
+`POST /api/fuzzer-results` accepts the explicit, privacy-allow-listed JSON
+package produced by the Local Fuzzer. It rate-limits public submissions and
+stores one flat JSON record below `data/fuzzer-results/`. The allow-list keeps
+aggregate atlas quality, attempt counts, complete recipe definitions and
+optionally selected Ghostyle source modules; it discards unknown properties and
+does not accept videos, frames, descriptors, skin measurements, file names,
+paths, logs or pose-by-pose rows.
+
+The response contains a random submission ID and a separate deletion token.
+`DELETE /api/fuzzer-results/:id` requires that token in `X-Delete-Token` and
+clears the stored payload while retaining a minimal deletion tombstone.
+
+Operators can export active records without deletion tokens:
+
+```bash
+npm run export:fuzzer-results -- --format ndjson
+npm run export:fuzzer-results -- --format json
+npm run export:fuzzer-results -- --format csv
+```
+
+The CSV form has one row per submitted recipe. JSON and NDJSON retain selected
+Ghostyle modules and the full custom-recipe definitions. Include
+`data/fuzzer-results/` in the same backup and retention policy as the rest of
+`LAB_DATA_DIR`.
 
 ## Admin interfaces
 

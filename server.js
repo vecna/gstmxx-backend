@@ -47,12 +47,14 @@ const {
 } = require("@fedify/fedify");
 const { createRequestFlow, event } = require("./debugLog.js");
 const uploadStore = require("./uploadStore.js");
+const fuzzerResultStore = require("./fuzzerResultStore.js");
 const paths = require("./paths.js");
 const media = require("./services/media.js");
 const video = require("./services/video.js");
 const validation = require("./services/videoValidation.js");
 const { startStaleUploadCleanup } = require("./services/cleanup.js");
 const { createUploadsRouter } = require("./routes/uploads.js");
+const { createFuzzerResultsRouter } = require("./routes/fuzzer-results.js");
 const { createAdminRouter } = require("./routes/admin.js");
 const { createFeedsRouter } = require("./routes/feeds.js");
 const { createLatestRouter } = require("./routes/latest.js");
@@ -1645,6 +1647,16 @@ function createApp() {
 
   app.use("/.well-known", fedifyBridge);
   app.use("/federation", fedifyBridge);
+  // This route has its own 2 MB JSON parser; mount it before the global 128 KB
+  // parser because selected, privacy-scrubbed Ghostyle modules are source text.
+  app.use("/api/fuzzer-results", createFuzzerResultsRouter({
+    store: fuzzerResultStore,
+    directory: paths.FUZZER_RESULTS_DIR,
+    rateLimit: {
+      windowMs: parsePositiveInt(process.env.GSTMXX_FUZZER_RATE_WINDOW_MS, 24 * 60 * 60 * 1000),
+      max: parsePositiveInt(process.env.GSTMXX_FUZZER_RATE_MAX, 40)
+    }
+  }));
   app.use(express.json({ limit: "128kb" }));
   app.use("/static", express.static(PUBLIC_DIR));
 

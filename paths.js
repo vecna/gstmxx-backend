@@ -27,6 +27,9 @@ const POST_DIR = path.join(DATA_DIR, "posts");
 /** Moderation ledger, one JSON file per submission. @type {string} */
 const UPLOADS_DIR = path.join(DATA_DIR, "uploads");
 
+/** Anonymous Local Fuzzer beta submissions, one JSON record per contribution. */
+const FUZZER_RESULTS_DIR = path.join(DATA_DIR, "fuzzer-results");
+
 /** Media root. @type {string} */
 const STORAGE_DIR = path.resolve(process.env.GSTMXX_STORAGE_DIR || path.join(ROOT, "storage"));
 
@@ -55,6 +58,7 @@ const RUNTIME_DIRS = Object.freeze([
   DATA_DIR,
   POST_DIR,
   UPLOADS_DIR,
+  FUZZER_RESULTS_DIR,
   STORAGE_INCOMING_DIR,
   STORAGE_APPROVED_DIR,
   STORAGE_THUMBNAILS_DIR,
@@ -66,6 +70,7 @@ module.exports = {
   DATA_DIR,
   POST_DIR,
   UPLOADS_DIR,
+  FUZZER_RESULTS_DIR,
   STORAGE_DIR,
   STORAGE_INCOMING_DIR,
   STORAGE_APPROVED_DIR,

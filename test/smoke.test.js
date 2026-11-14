@@ -52,6 +52,44 @@ test("API docs serve Swagger UI and the OpenAPI document", async () => {
   assert.match(docs, /\/api\/openapi\.json/);
 });
 
+test("anonymous fuzzer results can be submitted and deleted with their receipt", async () => {
+  const submission = {
+    schemaVersion: "1",
+    consentVersion: "2026-11-v1",
+    app: { version: "1.1.0" },
+    runtime: { platform: "linux", arch: "arm64", node: "v24", backend: "swiftshader" },
+    subjectCode: "T",
+    feedback: "The privacy boundary is clear.",
+    preset: "quick",
+    durationSeconds: 10,
+    atlas: { imprints: 4, yaw: [-10, 10], pitch: [-5, 5], unrecognisedBins: 0 },
+    attempts: { total: 2, complete: 2, pruned: 0 },
+    recipes: [{
+      recipeId: "test-deadbeef", cellName: "test", definition: { name: "test", count: 1 },
+      trials: 2, complete: 2, pruned: 0,
+      aggregate: { escapeRate: 0.5, lostRate: 0.25, descriptorEscape: 0.25 }, coverage: 0.1
+    }],
+    selectedGhostyles: []
+  };
+  const created = await fetch(`${baseUrl}/api/fuzzer-results`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(submission)
+  });
+  assert.equal(created.status, 201);
+  const receipt = await created.json();
+  assert.ok(receipt.submissionId);
+  assert.ok(receipt.deleteToken);
+  assert.equal(fs.existsSync(`${testDataDirectory}/fuzzer-results/${receipt.submissionId}.json`), true);
+
+  const wrong = await fetch(`${baseUrl}/api/fuzzer-results/${receipt.submissionId}`, {
+    method: "DELETE", headers: { "X-Delete-Token": "wrong" }
+  });
+  assert.equal(wrong.status, 403);
+  const deleted = await fetch(`${baseUrl}/api/fuzzer-results/${receipt.submissionId}`, {
+    method: "DELETE", headers: { "X-Delete-Token": receipt.deleteToken }
+  });
+  assert.equal(deleted.status, 200);
+});
+
 test("WebFinger and actor JSON work over real HTTP", async () => {
   const webfinger = await fetch(
     `${baseUrl}/.well-known/webfinger?resource=${encodeURIComponent("acct:video@127.0.0.1:4049")}`,

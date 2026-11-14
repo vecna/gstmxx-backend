@@ -25,6 +25,7 @@
     { "name": "Posts" },
     { "name": "Feeds" },
     { "name": "Latest" },
+    { "name": "Fuzzer beta" },
     { "name": "Federation" },
     { "name": "Static media" }
   ],
@@ -90,6 +91,43 @@
               }
             }
           }
+        }
+      }
+    },
+    "/api/fuzzer-results": {
+      "options": {
+        "tags": ["Fuzzer beta"],
+        "summary": "CORS preflight for public beta submissions",
+        "responses": { "204": { "description": "Preflight accepted." } }
+      },
+      "post": {
+        "tags": ["Fuzzer beta"],
+        "summary": "Store an explicitly consented anonymous Local Fuzzer result",
+        "description": "Accepts only allow-listed aggregate measurements, complete recipe definitions and optional selected Ghostyle modules. Video, images, descriptors, skin measurements, file names, paths, logs and pose rows are outside this schema.",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FuzzerSubmission" } } }
+        },
+        "responses": {
+          "201": { "description": "Stored. The response contains a submission ID and one-time deletion credential.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FuzzerReceipt" } } } },
+          "400": { "description": "Invalid or non-consented package." },
+          "429": { "description": "Submission rate limit exceeded." }
+        }
+      }
+    },
+    "/api/fuzzer-results/{id}": {
+      "delete": {
+        "tags": ["Fuzzer beta"],
+        "summary": "Delete a beta submission using its private deletion token",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "X-Delete-Token", "in": "header", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Payload cleared and deletion tombstone retained." },
+          "403": { "description": "Deletion token does not match." },
+          "404": { "description": "Submission not found." },
+          "410": { "description": "Submission was already deleted." }
         }
       }
     },
@@ -1559,6 +1597,36 @@
             "additionalProperties": true
           }
         ]
+      },
+      "FuzzerSubmission": {
+        "type": "object",
+        "required": ["schemaVersion", "consentVersion", "app", "runtime", "preset", "atlas", "attempts", "recipes", "selectedGhostyles"],
+        "properties": {
+          "schemaVersion": { "type": "string", "const": "1" },
+          "consentVersion": { "type": "string", "const": "2026-11-v1" },
+          "app": { "type": "object", "properties": { "name": { "const": "ghostmaxxing-localfuzzer" }, "version": { "type": "string" } }, "additionalProperties": false },
+          "runtime": { "type": "object", "properties": { "platform": { "type": "string" }, "arch": { "type": "string" }, "node": { "type": "string" }, "backend": { "type": "string" } }, "additionalProperties": false },
+          "subjectCode": { "type": "string", "maxLength": 32, "description": "Optional participant-chosen code; an initial is sufficient." },
+          "feedback": { "type": "string", "maxLength": 4000 },
+          "preset": { "type": "string" },
+          "durationSeconds": { "type": ["number", "null"], "minimum": 0 },
+          "atlas": { "type": "object", "additionalProperties": true },
+          "attempts": { "type": "object", "properties": { "total": { "type": ["integer", "null"] }, "complete": { "type": ["integer", "null"] }, "pruned": { "type": ["integer", "null"] } }, "additionalProperties": false },
+          "recipes": { "type": "array", "minItems": 1, "maxItems": 50, "items": { "type": "object", "required": ["recipeId", "definition"], "properties": { "recipeId": { "type": "string" }, "cellName": { "type": "string" }, "definition": { "type": "object", "additionalProperties": true }, "trials": { "type": ["integer", "null"] }, "complete": { "type": ["integer", "null"] }, "pruned": { "type": ["integer", "null"] }, "aggregate": { "type": "object", "additionalProperties": true }, "coverage": { "type": ["number", "null"] }, "best": { "type": ["object", "null"], "additionalProperties": true } }, "additionalProperties": false } },
+          "selectedGhostyles": { "type": "array", "maxItems": 30, "items": { "type": "object", "required": ["recipeId", "seed", "source"], "properties": { "recipeId": { "type": "string" }, "seed": { "type": ["integer", "null"] }, "scores": { "type": "object", "additionalProperties": true }, "coverage": { "type": ["number", "null"] }, "palette": { "type": "array", "items": { "type": "string" } }, "source": { "type": "string", "maxLength": 49152 } }, "additionalProperties": false } }
+        },
+        "additionalProperties": false
+      },
+      "FuzzerReceipt": {
+        "type": "object",
+        "required": ["ok", "submissionId", "deleteToken"],
+        "properties": {
+          "ok": { "type": "boolean", "const": true },
+          "submissionId": { "type": "string" },
+          "deleteToken": { "type": "string", "description": "Secret credential required to delete this submission." },
+          "message": { "type": "string" }
+        },
+        "additionalProperties": false
       },
       "QuoteAuthorization": {
         "type": "object",
