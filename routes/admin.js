@@ -115,11 +115,16 @@ function createAdminRouter(ctx) {
 
   router.get("/pending", (req, res) => {
     const kind = ["video", "clipboard"].includes(req.query.kind) ? req.query.kind : undefined;
+    const channel = req.query.channel;
+    if (channel !== undefined && !ctx.uploadStore.VIDEO_CHANNELS.includes(channel)) {
+      return res.status(400).json({ ok: false, message: "channel must be makeup or ghostyles." });
+    }
     const pending = ctx.uploadStore
-      .listPending(ctx.uploadsDir, { kind }, req.flow && req.flow.id)
+      .listPending(ctx.uploadsDir, { kind, channel }, req.flow && req.flow.id)
       .map((r) => ({
         id: r.id,
         kind: r.kind,
+        channel: ctx.uploadStore.videoChannel(r),
         consentVersion: r.consentVersion,
         ghostyleId: r.ghostyleId,
         appVersion: r.appVersion,

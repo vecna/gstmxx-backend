@@ -78,6 +78,7 @@ test("anonymous fuzzer results can be submitted and deleted with their receipt",
   const receipt = await created.json();
   assert.ok(receipt.submissionId);
   assert.ok(receipt.deleteToken);
+  assert.equal((await fetch(`${baseUrl}/api/fuzzer-results/${receipt.submissionId}`)).status, 404);
   assert.equal(fs.existsSync(`${testDataDirectory}/fuzzer-results/${receipt.submissionId}.json`), true);
 
   const wrong = await fetch(`${baseUrl}/api/fuzzer-results/${receipt.submissionId}`, {
@@ -88,6 +89,78 @@ test("anonymous fuzzer results can be submitted and deleted with their receipt",
     method: "DELETE", headers: { "X-Delete-Token": receipt.deleteToken }
   });
   assert.equal(deleted.status, 200);
+});
+
+test("public fuzzer receipts support anonymous browsing, aggregation and research annotations", async () => {
+  const { execFileSync } = require("node:child_process");
+  const packageData = {
+    schemaVersion: "1",
+    consentVersion: "2026-11-v2",
+    app: { version: "1.3.0" },
+    runtime: { platform: "linux", arch: "arm64", node: "v24.0.0", backend: "swiftshader" },
+    subjectCode: "withheld",
+    feedback: "withheld private note",
+    method: { matchThreshold: 0.6, atlas: { bin: 15, source: "/private/source.mp4" } },
+    preset: "quick",
+    atlas: { imprints: 4, yaw: [-10, 10], skinLab: [1, 2, 3] },
+    attempts: { total: 2, complete: 1, pruned: 1 },
+    recipes: [{
+      recipeId: "person-name-deadbeef-g2",
+      cellName: "withheld custom name",
+      definition: { name: "withheld another name", shape: "line", count: 3, palette: { contrast: "luminance", origin: "withheld" } },
+      aggregate: { lostRate: 0.2, descriptorEscape: null }
+    }],
+    selectedGhostyles: [{ recipeId: "person-name-deadbeef-g2", seed: 2, palette: ["#005500", "withheld"], source: "withheld source" }]
+  };
+
+  async function submit() {
+    const response = await fetch(`${baseUrl}/api/fuzzer-results`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(packageData)
+    });
+    assert.equal(response.status, 201);
+    const { ok, submissionId, ...rest } = await response.json();
+    assert.equal(ok, true);
+    assert.deepEqual(rest, {});
+    return submissionId;
+  }
+
+  const first = await submit();
+  const second = await submit();
+  const detailUrl = `${baseUrl}/api/fuzzer-results/${first}`;
+  const response = await fetch(detailUrl);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("access-control-allow-origin"), "*");
+  const detail = await response.json();
+  assert.equal(detail.result.recipes[0].recipeId, "deadbeef-g2");
+  assert.equal(detail.result.recipes[0].aggregate.descriptorEscape, null);
+  assert.equal(detail.result.method.atlas.bin, 15);
+  assert.deepEqual(detail.result.selectedGhostyles[0].palette, ["#005500"]);
+  assert.doesNotMatch(JSON.stringify(detail), /withheld|person-name|deleteToken|private\/source|skinLab/);
+  assert.equal(detail.researchCount, 0);
+  assert.deepEqual(detail.annotations, []);
+  assert.equal((await fetch(detailUrl, { method: "DELETE" })).status, 404);
+
+  for (const args of [
+    ["--note", "Initial inspection complete."],
+    ["--title", "Study A", "--url", "https://example.org/study-a"]
+  ]) {
+    execFileSync(process.execPath, [require.resolve("../annotate-fuzzer-result.js"), first, ...args], { env: process.env });
+  }
+
+  const annotated = await (await fetch(detailUrl)).json();
+  assert.equal(annotated.researchCount, 1);
+  assert.equal(annotated.annotationCount, 2);
+  assert.equal(annotated.annotations.find((entry) => entry.research).research.title, "Study A");
+
+  const overviewUrl = `${baseUrl}/api/fuzzer-results?limit=1`;
+  const page = await (await fetch(overviewUrl)).json();
+  assert.deepEqual(page.total, { submissions: 2, recipes: 2, trials: 4, complete: 2, pruned: 2, linkedSubmissions: 1 });
+  assert.equal(page.items.length, 1);
+  assert.equal(page.nextBefore, page.items[0].submissionId);
+  const next = await (await fetch(`${overviewUrl}&before=${page.nextBefore}`)).json();
+  assert.deepEqual(new Set([...page.items, ...next.items].map((entry) => entry.submissionId)), new Set([first, second]));
+  assert.equal(next.nextBefore, null);
+  assert.equal((await fetch(`${baseUrl}/api/fuzzer-results?limit=0`)).status, 400);
 });
 
 test("WebFinger and actor JSON work over real HTTP", async () => {

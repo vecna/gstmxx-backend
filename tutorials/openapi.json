@@ -97,37 +97,59 @@
     "/api/fuzzer-results": {
       "options": {
         "tags": ["Fuzzer beta"],
-        "summary": "CORS preflight for public beta submissions",
+        "summary": "CORS preflight for the research API",
         "responses": { "204": { "description": "Preflight accepted." } }
+      },
+      "get": {
+        "tags": ["Fuzzer beta"],
+        "summary": "Browse public submissions and aggregate counts",
+        "parameters": [
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 50, "default": 20 } },
+          { "name": "before", "in": "query", "schema": { "$ref": "#/components/schemas/Uuid" }, "description": "The previous page's nextBefore submission ID." }
+        ],
+        "responses": {
+          "200": { "description": "Totals across the public dataset and one page of submission summaries.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FuzzerResearchOverview" } } } },
+          "400": { "$ref": "#/components/responses/BadRequest" }
+        }
       },
       "post": {
         "tags": ["Fuzzer beta"],
-        "summary": "Store an explicitly consented anonymous Local Fuzzer result",
-        "description": "Accepts only allow-listed aggregate measurements, complete recipe definitions and optional selected Ghostyle modules. Video, images, descriptors, skin measurements, file names, paths, logs and pose rows are outside this schema.",
+        "summary": "Store a consented Local Fuzzer result",
+        "description": "The public package uses consent version 2026-11-v2. Legacy 2026-11-v1 packages retain private visibility.",
         "requestBody": {
           "required": true,
-          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FuzzerSubmission" } } }
+          "content": { "application/json": { "schema": { "oneOf": [{ "$ref": "#/components/schemas/PublicFuzzerSubmission" }, { "$ref": "#/components/schemas/FuzzerSubmission" }] } } }
         },
         "responses": {
-          "201": { "description": "Stored. The response contains a submission ID and one-time deletion credential.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FuzzerReceipt" } } } },
-          "400": { "description": "Invalid or non-consented package." },
+          "201": { "description": "Stored. Public submissions return an ID with no credential. Legacy submissions return their private receipt.", "content": { "application/json": { "schema": { "oneOf": [{ "$ref": "#/components/schemas/PublicFuzzerReceipt" }, { "$ref": "#/components/schemas/FuzzerReceipt" }] } } } },
+          "400": { "description": "Invalid package or unsupported consent version." },
           "429": { "description": "Submission rate limit exceeded." }
         }
       }
     },
     "/api/fuzzer-results/{id}": {
+      "parameters": [
+        { "name": "id", "in": "path", "required": true, "schema": { "$ref": "#/components/schemas/Uuid" } }
+      ],
+      "get": {
+        "tags": ["Fuzzer beta"],
+        "summary": "Read a public submission, research links and notes",
+        "responses": {
+          "200": { "description": "Public experiment details and annotations.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FuzzerResearchDetail" } } } },
+          "404": { "description": "Public submission not found." }
+        }
+      },
       "delete": {
         "tags": ["Fuzzer beta"],
-        "summary": "Delete a beta submission using its private deletion token",
+        "summary": "Delete a legacy private submission with its original receipt",
         "parameters": [
-          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
           { "name": "X-Delete-Token", "in": "header", "required": true, "schema": { "type": "string" } }
         ],
         "responses": {
-          "200": { "description": "Payload cleared and deletion tombstone retained." },
+          "200": { "description": "Legacy payload cleared and deletion tombstone retained." },
           "403": { "description": "Deletion token does not match." },
-          "404": { "description": "Submission not found." },
-          "410": { "description": "Submission was already deleted." }
+          "404": { "description": "Deletable submission not found." },
+          "410": { "description": "Legacy submission was already deleted." }
         }
       }
     },
@@ -268,7 +290,13 @@
             "in": "query",
             "required": false,
             "schema": { "$ref": "#/components/schemas/UploadKind" },
-            "description": "Optional pending queue filter."
+            "description": "Optional media-kind filter."
+          },
+          {
+            "name": "channel",
+            "in": "query",
+            "schema": { "$ref": "#/components/schemas/VideoUploadChannel" },
+            "description": "Optional video channel filter. Can be combined with kind."
           }
         ],
         "responses": {
@@ -280,6 +308,7 @@
               }
             }
           },
+          "400": { "$ref": "#/components/responses/BadRequest" },
           "401": { "$ref": "#/components/responses/BasicAuthRequired" }
         }
       }
@@ -1093,6 +1122,10 @@
         "description": "A raw actor or enabled filter actor handle.",
         "examples": ["video", "ghostyles", "news", "clipboard", "ghostyles-pictures", "ghostyles-daily"]
       },
+      "VideoUploadChannel": {
+        "type": "string",
+        "enum": ["makeup", "ghostyles"]
+      },
       "UploadKind": {
         "type": "string",
         "enum": ["video", "clipboard"]
@@ -1277,7 +1310,11 @@
             "default": "video"
           },
           "consent_version": { "type": "string", "minLength": 1 },
-          "ghostyle_id": { "type": "string" },
+          "channel": {
+            "$ref": "#/components/schemas/VideoUploadChannel",
+            "description": "Video-only publication channel. If omitted, a video with ghostyle_id uses ghostyles; other videos use makeup."
+          },
+          "ghostyle_id": { "type": "string", "description": "Optional design ID. Allowed for explicit ghostyles uploads and legacy requests without a channel." },
           "app_version": { "type": "string" },
           "user_note": { "type": "string" },
           "metrics_json": { "type": "string" }
@@ -1308,11 +1345,15 @@
       },
       "PendingUpload": {
         "type": "object",
-        "required": ["id", "kind", "consentVersion", "createdAt", "mediaUrl"],
+        "required": ["id", "kind", "channel", "consentVersion", "createdAt", "mediaUrl"],
         "properties": {
           "id": { "$ref": "#/components/schemas/Uuid" },
           "kind": { "$ref": "#/components/schemas/UploadKind" },
           "consentVersion": { "type": "string" },
+          "channel": {
+            "anyOf": [{ "$ref": "#/components/schemas/VideoUploadChannel" }, { "type": "null" }],
+            "description": "Effective video channel, or null for clipboard uploads."
+          },
           "ghostyleId": { "type": ["string", "null"] },
           "appVersion": { "type": ["string", "null"] },
           "userNote": { "type": ["string", "null"] },
@@ -1597,6 +1638,97 @@
             "additionalProperties": true
           }
         ]
+      },
+      "PublicFuzzerSubmission": {
+        "type": "object",
+        "description": "Structured experiment settings and measurements. Public storage omits user-supplied names, free text, module source, and other non-allow-listed properties.",
+        "required": ["schemaVersion", "consentVersion", "recipes"],
+        "properties": {
+          "schemaVersion": { "const": "1" },
+          "consentVersion": { "const": "2026-11-v2" },
+          "app": { "type": "object" },
+          "runtime": { "type": "object" },
+          "preset": { "type": ["string", "null"], "enum": ["quick", "standard", "deep", "custom", null] },
+          "durationSeconds": { "type": ["number", "null"] },
+          "method": { "type": "object", "description": "Match threshold, geometry version and atlas sampling settings." },
+          "atlas": { "type": "object", "description": "Aggregate pose quality." },
+          "attempts": { "type": "object", "description": "Total, completed and pruned trial counts." },
+          "recipes": { "type": "array", "minItems": 1, "maxItems": 50, "items": { "type": "object", "description": "Recipe hash, definition parameters, trial plan and aggregate scores." } },
+          "selectedGhostyles": { "type": "array", "maxItems": 30, "items": { "type": "object", "description": "Selected trial hash, seed, palette, scores and coverage." } }
+        }
+      },
+      "PublicFuzzerReceipt": {
+        "type": "object",
+        "required": ["ok", "submissionId"],
+        "properties": {
+          "ok": { "const": true },
+          "submissionId": { "$ref": "#/components/schemas/Uuid" }
+        },
+        "additionalProperties": false
+      },
+      "FuzzerResearchSummary": {
+        "type": "object",
+        "required": ["submissionId", "receivedAt", "preset", "attempts", "recipeCount", "researchCount", "annotationCount"],
+        "properties": {
+          "submissionId": { "$ref": "#/components/schemas/Uuid" },
+          "receivedAt": { "$ref": "#/components/schemas/IsoDateTime" },
+          "preset": { "type": ["string", "null"] },
+          "attempts": { "type": "object" },
+          "recipeCount": { "type": "integer" },
+          "researchCount": { "type": "integer" },
+          "annotationCount": { "type": "integer" }
+        }
+      },
+      "FuzzerResearchOverview": {
+        "type": "object",
+        "required": ["ok", "total", "items", "nextBefore"],
+        "properties": {
+          "ok": { "const": true },
+          "total": {
+            "type": "object",
+            "properties": {
+              "submissions": { "type": "integer" },
+              "recipes": { "type": "integer" },
+              "trials": { "type": "integer" },
+              "complete": { "type": "integer" },
+              "pruned": { "type": "integer" },
+              "linkedSubmissions": { "type": "integer" }
+            }
+          },
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/FuzzerResearchSummary" } },
+          "nextBefore": { "anyOf": [{ "$ref": "#/components/schemas/Uuid" }, { "type": "null" }] }
+        }
+      },
+      "FuzzerResearchDetail": {
+        "allOf": [
+          { "$ref": "#/components/schemas/FuzzerResearchSummary" },
+          {
+            "type": "object",
+            "required": ["ok", "result", "annotations"],
+            "properties": {
+              "ok": { "const": true },
+              "result": { "$ref": "#/components/schemas/PublicFuzzerSubmission" },
+              "annotations": { "type": "array", "items": { "$ref": "#/components/schemas/FuzzerResearchAnnotation" } }
+            }
+          }
+        ]
+      },
+      "FuzzerResearchAnnotation": {
+        "type": "object",
+        "required": ["id", "createdAt", "note", "research"],
+        "properties": {
+          "id": { "$ref": "#/components/schemas/Uuid" },
+          "createdAt": { "$ref": "#/components/schemas/IsoDateTime" },
+          "note": { "type": ["string", "null"] },
+          "research": {
+            "type": ["object", "null"],
+            "required": ["title", "url"],
+            "properties": {
+              "title": { "type": "string" },
+              "url": { "$ref": "#/components/schemas/Url" }
+            }
+          }
+        }
       },
       "FuzzerSubmission": {
         "type": "object",

@@ -35,6 +35,7 @@
  * {
  *   "id": "…uuid…",
  *   "kind": "video",                 // "video" | "clipboard"
+ *   "channel": "makeup",             // "makeup" | "ghostyles" | null
  *   "status": "pending",             // pending|approved|rejected|deleted
  *   "filename": "a1b2….mp4",         // media file (incoming, then approved)
  *   "thumbnailFilename": null,
@@ -61,6 +62,13 @@ const { event } = require("./debugLog.js");
  * @type {ReadonlyArray<string>}
  */
 const KINDS = Object.freeze(["video", "clipboard"]);
+const VIDEO_CHANNELS = Object.freeze(["makeup", "ghostyles"]);
+
+/** Resolve the persisted video channel, including records created by older clients. */
+function videoChannel(record) {
+  if (record.kind !== "video") return null;
+  return record.channel ?? (record.ghostyleId ? "ghostyles" : "makeup");
+}
 
 /**
  * Allowed moderation statuses.
@@ -159,7 +167,8 @@ function listAll(uploadsDirectory, traceId) {
  * @param {string} uploadsDirectory
  * @param {string} status - One of {@link STATUSES}.
  * @param {Object} [options]
- * @param {("video"|"clipboard")} [options.kind] - Optional kind filter.
+ * @param {("video"|"clipboard")} [options.kind] - Optional media-kind filter.
+ * @param {("makeup"|"ghostyles")} [options.channel] - Optional video channel filter.
  * @param {string} [traceId]
  * @returns {Object[]}
  */
@@ -167,6 +176,7 @@ function listByStatus(uploadsDirectory, status, options = {}, traceId) {
   const rows = listAll(uploadsDirectory, traceId).filter((r) => {
     if (r.status !== status) return false;
     if (options.kind && r.kind !== options.kind) return false;
+    if (options.channel && videoChannel(r) !== options.channel) return false;
     return true;
   });
   const ascending = status === "pending";
@@ -183,6 +193,7 @@ function listByStatus(uploadsDirectory, status, options = {}, traceId) {
  * @param {string} uploadsDirectory
  * @param {Object} [options]
  * @param {("video"|"clipboard")} [options.kind]
+ * @param {("makeup"|"ghostyles")} [options.channel]
  * @param {string} [traceId]
  * @returns {Object[]}
  */
@@ -201,6 +212,7 @@ function listPending(uploadsDirectory, options = {}, traceId) {
  * @param {string} fields.consentVersion - Required; storage is gated on consent.
  * @param {string} [fields.id] - Pre-chosen UUID (else generated).
  * @param {string} [fields.deleteToken] - Opaque token (else generated).
+ * @param {("makeup"|"ghostyles")} [fields.channel]
  * @param {?string} [fields.ghostyleId]
  * @param {?string} [fields.appVersion]
  * @param {?string} [fields.userNote]
@@ -221,6 +233,7 @@ function create(uploadsDirectory, fields, traceId) {
   const record = {
     id: fields.id || crypto.randomUUID(),
     kind: fields.kind,
+    channel: videoChannel(fields),
     status: "pending",
     filename: fields.filename,
     thumbnailFilename: null,
@@ -373,6 +386,8 @@ function toIso(value) {
 
 module.exports = {
   KINDS,
+  VIDEO_CHANNELS,
+  videoChannel,
   STATUSES,
   DEFAULT_STALE_DAYS,
   uploadPath,

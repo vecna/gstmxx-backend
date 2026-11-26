@@ -10,13 +10,14 @@
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
+const { UUID } = require("./lib/fuzzer-research.js");
 
 function ensureDir(directory) {
   fs.mkdirSync(directory, { recursive: true });
 }
 
 function recordPath(directory, id) {
-  if (!/^[0-9a-f-]{36}$/i.test(String(id || ""))) return null;
+  if (!UUID.test(String(id || ""))) return null;
   return path.join(directory, `${id}.json`);
 }
 
@@ -30,7 +31,7 @@ function writeAtomic(file, value) {
 function create(directory, payload, options = {}) {
   const record = {
     id: options.id || crypto.randomUUID(),
-    deleteToken: options.deleteToken || crypto.randomBytes(32).toString("base64url"),
+    ...(options.public ? { visibility: "public" } : { deleteToken: options.deleteToken || crypto.randomBytes(32).toString("base64url") }),
     status: "active",
     createdAt: options.now || new Date().toISOString(),
     deletedAt: null,
@@ -57,7 +58,46 @@ function list(directory, options = {}) {
     .filter((entry) => entry.isFile() && /^[0-9a-f-]{36}\.json$/i.test(entry.name))
     .map((entry) => read(directory, path.basename(entry.name, ".json")))
     .filter((record) => record && (options.includeDeleted || record.status === "active"))
-    .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+    .filter((record) => !options.publicOnly || isPublic(record))
+    .sort((left, right) => left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id));
+}
+
+function isPublic(record) {
+  return record?.visibility === "public" && record.status === "active";
+}
+
+function annotations(directory, id) {
+  if (!UUID.test(id)) return [];
+  const folder = path.join(directory, "annotations", id);
+  try {
+    return fs.readdirSync(folder)
+      .filter((name) => name.endsWith(".json") && UUID.test(path.basename(name, ".json")))
+      .map((name) => JSON.parse(fs.readFileSync(path.join(folder, name), "utf8")))
+      .sort((left, right) => left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id));
+  } catch (error) {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  }
+}
+
+function annotate(directory, id, { note, title, url }) {
+  if (!isPublic(read(directory, id))) throw new Error("Public submission not found.");
+  note = note?.trim();
+  title = title?.trim();
+  if (!note && !title && !url) throw new Error("Provide a note or a research title and URL.");
+  if ((note?.length ?? 0) > 2000 || (title?.length ?? 0) > 200) throw new Error("Annotation is too long.");
+  let research = null;
+  if (title || url) {
+    const parsed = URL.canParse(url || "") ? new URL(url) : null;
+    if (!title || !parsed || !["http:", "https:"].includes(parsed.protocol)
+        || parsed.username || parsed.password || parsed.href.length > 2048) {
+      throw new Error("Provide a research title and a public HTTP(S) URL.");
+    }
+    research = { title, url: parsed.href };
+  }
+  const entry = { id: crypto.randomUUID(), createdAt: new Date().toISOString(), note: note || null, research };
+  writeAtomic(path.join(directory, "annotations", id, `${entry.id}.json`), entry);
+  return entry;
 }
 
 function safeEqual(left, right) {
@@ -73,7 +113,7 @@ function verifyDeleteToken(record, token) {
 
 function markDeleted(directory, id, options = {}) {
   const record = read(directory, id);
-  if (!record || record.status === "deleted") return null;
+  if (!record || record.status === "deleted" || isPublic(record)) return null;
   record.status = "deleted";
   record.deletedAt = options.now || new Date().toISOString();
   record.payload = null;
@@ -81,4 +121,4 @@ function markDeleted(directory, id, options = {}) {
   return record;
 }
 
-module.exports = { create, read, list, verifyDeleteToken, markDeleted, recordPath };
+module.exports = { create, read, list, isPublic, annotations, annotate, verifyDeleteToken, markDeleted, recordPath };

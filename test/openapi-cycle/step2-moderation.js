@@ -38,6 +38,18 @@ async function runStep2(t, cycle) {
     const body = await res.json();
     assert.equal(body.ok, true);
     assert.ok(body.pending.length >= 4);
+    for (const [channel, upload] of [
+      ["makeup", cycle.uploads.approvedVideo],
+      ["ghostyles", cycle.uploads.ghostylesVideo]
+    ]) {
+      const filtered = await fetch(`${cycle.baseUrl}/api/admin/pending?channel=${channel}`, {
+        headers: { Authorization: cycle.adminHeader }
+      });
+      assert.equal(filtered.status, 200);
+      const { pending } = await filtered.json();
+      assert.ok(pending.some((item) => item.id === upload.id));
+      assert.ok(pending.every((item) => item.channel === channel && item.kind === "video"));
+    }
   });
 
   /** GET /api/admin/media/{id} previews one pending media file. */
@@ -62,6 +74,7 @@ async function runStep2(t, cycle) {
     );
     assert.equal(res.status, 200);
     const body = await res.json();
+    assert.equal(body.actor, "video");
     cycle.uploads.approvedVideo.media = body.media;
     cycle.uploads.approvedVideo.thumbnail = body.thumbnail;
     cycle.uploads.approvedVideo.postId = body.post.id;
@@ -95,7 +108,19 @@ async function runStep2(t, cycle) {
     );
     assert.equal(res.status, 200);
     const body = await res.json();
+    assert.equal(body.actor, "ghostyles");
     cycle.uploads.ghostylesVideo.postId = body.post.id;
+    for (const [handle, postId] of [
+      ["video", cycle.uploads.approvedVideo.postId],
+      ["ghostyles", cycle.uploads.ghostylesVideo.postId]
+    ]) {
+      const activity = await fetch(`${cycle.baseUrl}/posts/${postId}`, {
+        headers: { Accept: "application/activity+json" }
+      });
+      assert.equal(activity.status, 200);
+      const post = await activity.json();
+      assert.equal(post.attributedTo, `${cycle.baseUrl}/federation/actors/${handle}`);
+    }
   });
 
   /** POST /api/admin/reject/{id} denies one upload and removes it from queue. */

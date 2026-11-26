@@ -79,6 +79,7 @@ async function runStep1(t, cycle) {
     form.set("video", fakeVideoBlob(), "user-video.mp4");
     form.set("kind", "video");
     form.set("consent_version", "consent-v1");
+    form.set("channel", "makeup");
     form.set("user_note", "video for approval");
 
     const res = await fetch(`${cycle.baseUrl}/api/uploads`, {
@@ -113,13 +114,13 @@ async function runStep1(t, cycle) {
     };
   });
 
-  /** POST /api/uploads accepts a ghostyles-tagged upload to feed digest filters. */
+  /** POST /api/uploads accepts a Ghostyles-channel upload without a design ID to feed digest filters. */
   await t.test("POST /api/uploads (ghostyles source)", async () => {
     const form = new FormData();
     form.set("video", fakeVideoBlob(), "ghostyle.mp4");
     form.set("kind", "video");
     form.set("consent_version", "consent-v1");
-    form.set("ghostyle_id", "brush-demo");
+    form.set("channel", "ghostyles");
     form.set("user_note", "ghostyles digest candidate");
 
     const res = await fetch(`${cycle.baseUrl}/api/uploads`, {

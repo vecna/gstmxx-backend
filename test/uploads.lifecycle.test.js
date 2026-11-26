@@ -62,12 +62,13 @@ after(async () => {
 });
 
 /** POST a fake video upload; returns the parsed JSON body. */
-async function uploadVideo(note) {
+async function uploadVideo(note, { channel, ghostyleId = "brush" } = {}) {
   const form = new FormData();
   form.set("video", new Blob([Buffer.from([0, 1, 2, 3])], { type: "video/mp4" }), "clip.mp4");
   form.set("kind", "video");
   form.set("consent_version", "consent-v1");
-  form.set("ghostyle_id", "brush");
+  if (channel !== undefined) form.set("channel", channel);
+  if (ghostyleId) form.set("ghostyle_id", ghostyleId);
   if (note) form.set("user_note", note);
   const res = await fetch(`${base}/api/uploads`, { method: "POST", body: form });
   return { status: res.status, body: await res.json() };
@@ -79,6 +80,21 @@ test("intake requires consent", async () => {
   form.set("kind", "video");
   const res = await fetch(`${base}/api/uploads`, { method: "POST", body: form });
   assert.equal(res.status, 400);
+});
+
+test("rejects invalid or conflicting video channel values", async () => {
+  for (const options of [{ channel: "unknown" }, { channel: "" }, { channel: "makeup" }]) {
+    const up = await uploadVideo("invalid channel", options);
+    assert.equal(up.status, 400);
+    assert.equal(up.body.ok, false);
+  }
+  const form = new FormData();
+  form.set("video", new Blob(["png"], { type: "image/png" }), "clip.png");
+  form.set("kind", "clipboard");
+  form.set("channel", "ghostyles");
+  form.set("consent_version", "consent-v1");
+  const response = await fetch(`${base}/api/uploads`, { method: "POST", body: form });
+  assert.equal(response.status, 400);
 });
 
 test("moderation is behind Basic Auth", async () => {
@@ -98,7 +114,7 @@ test("full lifecycle: upload → pending → approve → readable post → delet
 
   // 2. It appears in the pending queue.
   const pending = await (await fetch(`${base}/api/admin/pending`, { headers: { Authorization: adminHeader } })).json();
-  assert.ok(pending.pending.some((p) => p.id === uploadId));
+  assert.equal(pending.pending.find((p) => p.id === uploadId)?.channel, "ghostyles");
 
   // 3. Approve it (ffmpeg mocked). A ghostyle-tagged upload publishes as `ghostyles`.
   const approveRes = await fetch(`${base}/api/admin/approve/${uploadId}`, {

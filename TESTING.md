@@ -31,6 +31,41 @@ npm run test:full-cycle
 - `npm run test:full-cycle`
   Runs only `test/openapi.full-cycle.test.js`.
 
+## Simulate the video channels
+
+From the backend repository, install dependencies with `npm ci`, then run:
+
+```sh
+npm run test:upload-channels
+```
+
+The tests start local servers with temporary storage and mock media
+processing. They submit one `makeup` video and one `ghostyles` video without
+a design ID, check the filtered moderation queues, approve both, and verify
+the ActivityPub attribution. The lifecycle tests also exercise legacy
+requests without a channel, invalid inputs, and owner deletion.
+
+To simulate real media processing, start an isolated loopback backend from
+this repository with ffmpeg and ffprobe on PATH:
+
+```sh
+simulation_dir=$(mktemp -d)
+HOST=127.0.0.1 PORT=4040 GSTMXX_PUBLIC_URL=http://127.0.0.1:4040 \
+LAB_DATA_DIR="$simulation_dir/data" GSTMXX_STORAGE_DIR="$simulation_dir/storage" \
+GSTMXX_ADMIN_USER=simulation GSTMXX_ADMIN_PASS=local-test \
+node server.js
+```
+
+In another terminal, follow the [multipart simulation instructions in the
+frontend repository](https://github.com/vecna/ghostmaxxing/blob/main/scripts-dev/README.md#send-a-test-upload)
+and submit both clips. Open `http://127.0.0.1:4040/api/admin/` with the local
+credentials above. Under **Makeup videos** and **Ghostyle videos**, approve one
+clip each. Check `/feed/video.xml` and `/feed/ghostyles.xml`: each should
+contain only its corresponding new video. To check the original publisher,
+request each published post URL with `Accept: application/activity+json` and
+read `attributedTo`. These loopback checks exercise local ActivityPub objects
+and feeds.
+
 ## Quick assessment (2026-08-06)
 
 These checks were run after the split, without attempting any test fixes.

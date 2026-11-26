@@ -158,32 +158,41 @@ objects for `/api/announce/:handle`.
 static-client directory that `server.js` mounts ahead of backend routes when a
 client build is present.
 
-## Local Fuzzer beta results
+## Local Fuzzer Public Research beta
 
-`POST /api/fuzzer-results` accepts the explicit, privacy-allow-listed JSON
-package produced by the Local Fuzzer. It rate-limits public submissions and
-stores one flat JSON record below `data/fuzzer-results/`. The allow-list keeps
-aggregate atlas quality, attempt counts, complete recipe definitions and
-optionally selected Ghostyle source modules; it discards unknown properties and
-does not accept videos, frames, descriptors, skin measurements, file names,
-paths, logs or pose-by-pose rows.
+| Endpoint | Behavior |
+| --- | --- |
+| `POST /api/fuzzer-results` | Accepts the consented `2026-11-v2` package and returns its public `submissionId`. |
+| `GET /api/fuzzer-results?limit=20&before=<id>` | Returns dataset totals, public submission summaries, and a `nextBefore` cursor if another page exists. |
+| `GET /api/fuzzer-results/:id` | Returns the structured public experiment, linked research, and maintainer notes. |
 
-The response contains a random submission ID and a separate deletion token.
-`DELETE /api/fuzzer-results/:id` requires that token in `X-Delete-Token` and
-clears the stored payload while retaining a minimal deletion tombstone.
+The public client uses `/research.html` and `/research-submission.html?id=<id>`.
+The backend stores the public experiment parameters and aggregate measurements
+in `data/fuzzer-results/`. It omits arbitrary labels, submitted prose,
+source modules, video, frames, descriptors, logs, and per-pose data. New
+public submissions have no owner credential. Older `2026-11-v1` submissions
+remain private and can still be deleted with their original receipt on
+`DELETE /api/fuzzer-results/:id`. Deploy the backend and the two client pages
+before releasing the updated Local Fuzzer interface.
 
-Operators can export active records without deletion tokens:
+Maintainers record research use or add a public note from the backend host
+with the same `LAB_DATA_DIR` as the service:
 
-```bash
-npm run export:fuzzer-results -- --format ndjson
-npm run export:fuzzer-results -- --format json
-npm run export:fuzzer-results -- --format csv
+```sh
+npm run annotate:fuzzer-result -- <submission-id> \
+  --title 'Pose coverage study' --url 'https://example.org/research/pose-coverage' \
+  --note 'Included in the analysis of pose coverage across runs.'
 ```
 
-The CSV form has one row per submitted recipe. JSON and NDJSON retain selected
-Ghostyle modules and the full custom-recipe definitions. Include
-`data/fuzzer-results/` in the same backup and retention policy as the rest of
-`LAB_DATA_DIR`.
+Use `--note` by itself for an observation that does not indicate study use.
+A title and URL create a research link. The detail endpoint reflects each
+annotation immediately. An empty list means no use has been recorded yet.
+
+Operators can also export active records via
+`npm run export:fuzzer-results -- --format ndjson|json|csv`. The offline
+export includes legacy private records and is intended for operators.
+Include `data/fuzzer-results/` and its `annotations/` directory in the
+backend backup and retention policy.
 
 ## Admin interfaces
 
@@ -230,6 +239,31 @@ Uploads are accepted into a durable moderation ledger and an ephemeral incoming
 media file. Approval normalizes media, removes incoming files, creates the post,
 and federates it. Rejection and stale cleanup remove incoming media and update
 the ledger.
+
+### Video channels
+
+Both channels use multipart `POST /api/uploads` with `kind=video`. The
+backend stores the effective channel in the moderation record and uses it
+when choosing the ActivityPub publisher.
+
+| Channel | Client | Publisher | RSS |
+| --- | --- | --- | --- |
+| `makeup` | Workshop Lab | `@video` | `/feed/video.xml` |
+| `ghostyles` | Ghostyle Player, including brush-only recordings | `@ghostyles` | `/feed/ghostyles.xml` |
+
+In the moderation UI, select **Makeup videos** or **Ghostyle videos**.
+API clients can use `GET /api/admin/pending?channel=makeup` or
+`?channel=ghostyles`. The channel is declared by the client. An optional
+`ghostyle_id` identifies a design in the Ghostyles channel. The server returns
+HTTP 400 for an unknown channel, a channel on clipboard media, or a makeup
+upload with a design ID.
+
+For older videos and clients that omit the channel, the backend resolves it
+from `ghostyle_id`: present means Ghostyles, absent means makeup. Published
+posts keep their original ActivityPub actor. An enabled `ghostyles-video`
+filter boosts approved Ghostyles video posts.
+
+See [Simulate the video channels](TESTING.md#simulate-the-video-channels).
 
 ## Feeds, previews, likes, and filters
 

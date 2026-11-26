@@ -4,6 +4,7 @@
 
 const express = require("express");
 const rateLimit = require("express-rate-limit");
+const research = require("../lib/fuzzer-research.js");
 
 const MAX_RECIPES = 50;
 const MAX_GHOSTYLES = 30;
@@ -11,8 +12,9 @@ const MAX_GHOSTYLES = 30;
 const MAX_SOURCE_BYTES = 48 * 1024;
 const CONSENT_VERSION = "2026-11-v1";
 
-const finite = (value) => Number.isFinite(Number(value)) ? Number(value) : null;
-const integer = (value) => Number.isInteger(Number(value)) ? Number(value) : null;
+const finite = (value) => Number.isFinite(value) ? value : null;
+const integer = (value) => Number.isSafeInteger(value) ? value : null;
+const count = (value) => Number.isSafeInteger(value) && value >= 0 ? value : null;
 const text = (value, max) => typeof value === "string" ? value.trim().slice(0, max) : "";
 
 function scoreSet(value) {
@@ -68,27 +70,28 @@ function normalizeRecipe(value) {
   };
 }
 
-function normalizeGhostyle(value) {
+function normalizeGhostyle(value, legacy) {
   const input = value && typeof value === "object" ? value : {};
   const source = typeof input.source === "string" ? input.source : "";
-  if (!source.includes("==Ghostyle==") || !source.includes("paintUV")) {
+  if (legacy && (!source.includes("==Ghostyle==") || !source.includes("paintUV"))) {
     throw new Error("selected Ghostyle source is not a Ghostyle module");
   }
-  if (Buffer.byteLength(source) > MAX_SOURCE_BYTES) throw new Error("selected Ghostyle source is too large");
+  if (legacy && Buffer.byteLength(source) > MAX_SOURCE_BYTES) throw new Error("selected Ghostyle source is too large");
   return {
     recipeId: text(input.recipeId, 160),
     seed: integer(input.seed),
     scores: scoreSet(input.scores),
     coverage: finite(input.coverage),
     palette: Array.isArray(input.palette) ? input.palette.slice(0, 32).map((colour) => text(colour, 32)) : [],
-    source
+    ...(legacy ? { source } : {})
   };
 }
 
 function normalizeSubmission(body) {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("JSON object required");
   if (body.schemaVersion !== "1") throw new Error("schemaVersion must be 1");
-  if (body.consentVersion !== CONSENT_VERSION) throw new Error(`consentVersion must be ${CONSENT_VERSION}`);
+  const legacy = body.consentVersion === CONSENT_VERSION;
+  if (!legacy && body.consentVersion !== research.PUBLIC_CONSENT_VERSION) throw new Error("Unsupported consentVersion");
   const recipes = Array.isArray(body.recipes) ? body.recipes : [];
   const ghostyles = Array.isArray(body.selectedGhostyles) ? body.selectedGhostyles : [];
   if (!recipes.length || recipes.length > MAX_RECIPES) throw new Error(`recipes must contain 1-${MAX_RECIPES} entries`);
@@ -96,9 +99,9 @@ function normalizeSubmission(body) {
   const atlas = body.atlas && typeof body.atlas === "object" ? body.atlas : {};
   const attempts = body.attempts && typeof body.attempts === "object" ? body.attempts : {};
   const runtime = body.runtime && typeof body.runtime === "object" ? body.runtime : {};
-  return {
+  const normalized = {
     schemaVersion: "1",
-    consentVersion: CONSENT_VERSION,
+    consentVersion: body.consentVersion,
     app: {
       name: "ghostmaxxing-localfuzzer",
       version: text(body.app && body.app.version, 40)
@@ -126,18 +129,19 @@ function normalizeSubmission(body) {
       } : null
     },
     attempts: {
-      total: integer(attempts.total),
-      complete: integer(attempts.complete),
-      pruned: integer(attempts.pruned)
+      total: count(attempts.total),
+      complete: count(attempts.complete),
+      pruned: count(attempts.pruned)
     },
     recipes: recipes.map(normalizeRecipe),
-    selectedGhostyles: ghostyles.map(normalizeGhostyle)
+    selectedGhostyles: ghostyles.map((item) => normalizeGhostyle(item, legacy))
   };
+  return legacy ? normalized : research.publicPayload(normalized, body);
 }
 
 function cors(req, res, next) {
   res.setHeader("Access-Control-Allow-Origin", "*");
-  res.setHeader("Access-Control-Allow-Methods", "POST, DELETE, OPTIONS");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-Delete-Token");
   res.setHeader("Access-Control-Max-Age", "600");
   if (req.method === "OPTIONS") return res.status(204).end();
@@ -157,10 +161,33 @@ function createFuzzerResultsRouter(ctx) {
     message: { ok: false, message: "Too many fuzzer result submissions from this address." }
   });
 
+  router.get("/", (req, res) => {
+    const { before, limit: rawLimit = "20" } = req.query;
+    if (typeof rawLimit !== "string" || !/^[1-9]\d?$/.test(rawLimit) || Number(rawLimit) > 50
+        || (before !== undefined && (typeof before !== "string" || !research.UUID.test(before)))) {
+      return res.status(400).json({ ok: false, message: "Use a limit from 1 to 50 and a valid submission cursor." });
+    }
+    const records = ctx.store.list(ctx.directory, { publicOnly: true }).reverse();
+    const data = research.overview(records, (id) => ctx.store.annotations(ctx.directory, id), { before, limit: Number(rawLimit) });
+    if (!data) return res.status(400).json({ ok: false, message: "Unknown submission cursor." });
+    return res.json({ ok: true, ...data });
+  });
+
+  router.get("/:id", (req, res) => {
+    const record = ctx.store.read(ctx.directory, req.params.id);
+    if (!ctx.store.isPublic(record)) return res.status(404).json({ ok: false, message: "Public submission not found." });
+    const annotations = ctx.store.annotations(ctx.directory, record.id);
+    return res.json({ ok: true, ...research.submissionSummary(record, annotations), result: record.payload, annotations });
+  });
+
   router.post("/", limiter, (req, res) => {
     try {
       const payload = normalizeSubmission(req.body);
-      const record = ctx.store.create(ctx.directory, payload);
+      const publicSubmission = payload.consentVersion === research.PUBLIC_CONSENT_VERSION;
+      const record = ctx.store.create(ctx.directory, payload, { public: publicSubmission });
+      if (publicSubmission) {
+        return res.status(201).json({ ok: true, submissionId: record.id });
+      }
       return res.status(201).json({
         ok: true,
         submissionId: record.id,
@@ -174,7 +201,7 @@ function createFuzzerResultsRouter(ctx) {
 
   router.delete("/:id", (req, res) => {
     const record = ctx.store.read(ctx.directory, req.params.id);
-    if (!record) return res.status(404).json({ ok: false, message: "Submission not found." });
+    if (!record || ctx.store.isPublic(record)) return res.status(404).json({ ok: false, message: "Submission not found." });
     if (record.status === "deleted") return res.status(410).json({ ok: false, message: "Submission already deleted." });
     if (!ctx.store.verifyDeleteToken(record, req.get("X-Delete-Token"))) {
       return res.status(403).json({ ok: false, message: "Invalid delete token." });

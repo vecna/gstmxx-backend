@@ -5,7 +5,7 @@
  *
  * Public upload intake and owner self-service delete.
  *
- *  - `POST /api/uploads` receives one workshop video (`video`) or clipboard PNG
+ *  - `POST /api/uploads` receives one makeup or Ghostyles video (`video`) or clipboard PNG
  *    (`clipboard`) plus the consent version, sniffs the content, and enqueues a
  *    pending moderation record. Returns the upload id and an opaque delete
  *    token.
@@ -17,6 +17,7 @@
  */
 
 const express = require("express");
+const { VIDEO_CHANNELS } = require("../uploadStore.js");
 const { publicUploadCors } = require("../lib/publicUploadCors.js");
 const multer = require("multer");
 const rateLimit = require("express-rate-limit");
@@ -93,13 +94,21 @@ function createUploadsRouter(ctx) {
       if (!req.file) {
         return res.status(400).json({ ok: false, message: "No file received." });
       }
-      const { consent_version: consentVersion, kind: rawKind, ghostyle_id: ghostyleId,
+      const { consent_version: consentVersion, kind: rawKind, channel, ghostyle_id: ghostyleId,
         app_version: appVersion, user_note: userNote, metrics_json: metrics } = req.body;
 
       const kind = normalizeKind(rawKind);
       if (!kind) {
         ctx.media.removeIfExists(req.file.path);
         return res.status(400).json({ ok: false, message: "kind must be video or clipboard." });
+      }
+      if (channel !== undefined && (kind !== "video" || !VIDEO_CHANNELS.includes(channel))) {
+        ctx.media.removeIfExists(req.file.path);
+        return res.status(400).json({ ok: false, message: "channel must be makeup or ghostyles and is only supported for video." });
+      }
+      if (channel === "makeup" && ghostyleId) {
+        ctx.media.removeIfExists(req.file.path);
+        return res.status(400).json({ ok: false, message: "ghostyle_id requires the ghostyles video channel." });
       }
       // Consent is a hard gate on storage.
       if (!consentVersion) {
@@ -119,6 +128,7 @@ function createUploadsRouter(ctx) {
 
       const record = ctx.uploadStore.create(ctx.uploadsDir, {
         kind,
+        channel,
         filename: req.file.filename,
         consentVersion,
         ghostyleId,

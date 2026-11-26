@@ -102,9 +102,11 @@
   <header>
     <h1>Ghostmaxxing moderation</h1>
     <div class="toolbar">
-      <select id="kind">
+      <select id="kind" aria-label="Upload filter">
         <option value="">All pending</option>
-        <option value="video">Video</option>
+        <option value="video">All videos</option>
+        <option value="makeup">Makeup videos</option>
+        <option value="ghostyles">Ghostyle videos</option>
         <option value="clipboard">Clipboard</option>
       </select>
       <button id="refresh" type="button">Refresh</button>
@@ -170,6 +172,7 @@
       meta.className = 'meta';
       meta.textContent = [
         `Consent: ${item.consentVersion}`,
+        `Channel: ${text(item.channel)}`,
         `Ghostyle: ${text(item.ghostyleId)}`,
         `App: ${text(item.appVersion)}`,
         `Created: ${item.createdAt}`,
@@ -200,7 +203,9 @@
     async function loadPending() {
       setBusy(true);
       itemsEl.replaceChildren();
-      const query = kindEl.value ? `?kind=${encodeURIComponent(kindEl.value)}` : '';
+      const filter = kindEl.value;
+      const key = filter === 'video' || filter === 'clipboard' ? 'kind' : 'channel';
+      const query = filter ? `?${key}=${encodeURIComponent(filter)}` : '';
       try {
         const body = await requestJson(`/api/admin/pending${query}`);
         if (body.pending.length === 0) {

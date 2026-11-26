@@ -125,21 +125,12 @@ const ACTORS = ["video", "ghostyles", "news", "clipboard"];
 const ADMIN_USER = process.env.GSTMXX_ADMIN_USER || "admin";
 const ADMIN_PASS = process.env.GSTMXX_ADMIN_PASS || "change-me-now-2026";
 
-/**
- * Which local actor a submitted upload publishes as. This is *content* routing,
- * not media routing: an upload tagged with a ghostyle is ghostyle content and
- * publishes as the `ghostyles` actor (whose media-filter actors then split
- * pictures vs videos); otherwise it publishes as the actor matching its media
- * kind.
- *
- * FLAG: this encodes a product decision, not a mechanical one — confirm it.
- *
- * @param {Object} record - An upload record.
- * @returns {string} The actor handle.
- */
+/** Choose the ActivityPub publisher from the upload channel or clipboard metadata. */
 function actorForUpload(record) {
-  if (record.ghostyleId) return "ghostyles";
-  return record.kind === "clipboard" ? "clipboard" : "video";
+  if (record.kind === "video") {
+    return uploadStore.videoChannel(record) === "ghostyles" ? "ghostyles" : "video";
+  }
+  return record.ghostyleId ? "ghostyles" : "clipboard";
 }
 
 /**
