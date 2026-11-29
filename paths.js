@@ -30,6 +30,10 @@ const UPLOADS_DIR = path.join(DATA_DIR, "uploads");
 /** Anonymous Local Fuzzer beta submissions, one JSON record per contribution. */
 const FUZZER_RESULTS_DIR = path.join(DATA_DIR, "fuzzer-results");
 
+/** Published Ghostyle catalog and executable modules. */
+const GHOSTYLES_DIR = path.join(DATA_DIR, "ghostyles");
+const GHOSTYLES_MODULES_DIR = path.join(GHOSTYLES_DIR, "modules");
+
 /** Media root. @type {string} */
 const STORAGE_DIR = path.resolve(process.env.GSTMXX_STORAGE_DIR || path.join(ROOT, "storage"));
 
@@ -59,6 +63,8 @@ const RUNTIME_DIRS = Object.freeze([
   POST_DIR,
   UPLOADS_DIR,
   FUZZER_RESULTS_DIR,
+  GHOSTYLES_DIR,
+  GHOSTYLES_MODULES_DIR,
   STORAGE_INCOMING_DIR,
   STORAGE_APPROVED_DIR,
   STORAGE_THUMBNAILS_DIR,
@@ -71,6 +77,8 @@ module.exports = {
   POST_DIR,
   UPLOADS_DIR,
   FUZZER_RESULTS_DIR,
+  GHOSTYLES_DIR,
+  GHOSTYLES_MODULES_DIR,
   STORAGE_DIR,
   STORAGE_INCOMING_DIR,
   STORAGE_APPROVED_DIR,

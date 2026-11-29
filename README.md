@@ -194,6 +194,49 @@ export includes legacy private records and is intended for operators.
 Include `data/fuzzer-results/` and its `annotations/` directory in the
 backend backup and retention policy.
 
+## Public Ghostyle list API
+
+The read-only endpoints `GET /api/ghostyles`, `GET /api/ghostyles/:id`, and
+`GET /api/ghostyles/:id/module.js` implement the site's Ghostyle API. The list
+uses stable ID ordering and opaque cursors, supports limits from 1 to 50, and
+returns a SHA-256 checksum for each UTF-8 module. Responses include permissive
+CORS and a short public cache lifetime. A per-IP rate limit is configurable
+with `GSTMXX_GHOSTYLES_RATE_WINDOW_MS` and `GSTMXX_GHOSTYLES_RATE_MAX`.
+
+Published content lives below `data/ghostyles/`:
+
+```text
+data/ghostyles/
+├── catalog.json
+└── modules/
+    └── cheek-chevrons.js
+```
+
+`catalog.json` is a JSON array of metadata records, for example:
+
+```json
+[
+  {
+    "id": "cheek-chevrons",
+    "name": "Cheek chevrons",
+    "author": "edne",
+    "version": "1.2.0",
+    "licence": "AGPL-3.0-or-later",
+    "release_date": "2026-11-02",
+    "description": "Two chevrons on each cheek.",
+    "measured": { "escape_rate": 0.92, "threshold": 0.6, "tool": "ghostyle-fuzz 1.1.0" }
+  }
+]
+```
+
+The module filename is `<id>.js`; each source must be UTF-8, no larger than
+512 KiB, include a complete `==Ghostyle==` / `==/Ghostyle==` header, and not
+use `import` (modules run from a Blob URL). The API constructs each module URL
+and checksum from the file it serves. The catalog starts empty when no
+`catalog.json` exists. Treat module publication as trusted-code deployment:
+the browser executes these modules in the page where camera data is available.
+Include the entire `data/ghostyles/` directory in backups.
+
 ## Admin interfaces
 
 ```text

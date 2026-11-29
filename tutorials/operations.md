@@ -18,6 +18,9 @@ as plain Markdown.
 
 ### Storage locations
 - **`LAB_DATA_DIR`** (default `./data`) — durable state (see backups).
+- **`GSTMXX_GHOSTYLES_RATE_WINDOW_MS`** (default `900000` = 15 min) and
+  **`GSTMXX_GHOSTYLES_RATE_MAX`** (default `120`) — per-IP limit on the public
+  Ghostyle list, entry, and module endpoints.
 - **`GSTMXX_STORAGE_DIR`** (default `./storage`) — media.
 - **`LAB_CLIENT_INTERFACE_DIR`** / **`GSTMXX_CLIENT_INTERFACE_DIR`** — optional
   path to the built static client, served as a top-priority layer for
@@ -63,6 +66,8 @@ Back up, treated as **secrets** where noted:
     follower must re-follow.
   - `data/fedify-kv.json` — federation KV (inbox dedup, delivery queue).
   - `data/digests.json` — per-filter digest state.
+  - `data/ghostyles/catalog.json` and `data/ghostyles/modules/` — published
+    Ghostyle metadata and executable source modules.
 - **`storage/approved/`** and **`storage/thumbnails/`** — published media.
 
 Do **not** back up:
@@ -87,3 +92,13 @@ Do **not** back up:
    `/api/announce/:handle`, `/api/digests/run` — Bearer `LAB_POST_TOKEN`.
 6. **CLIs.** `node manual-add-post.js`, `node manual-quote-picture.js` for
    scripted posting/quoting against `LAB_API_URL`.
+7. **Ghostyle list API.** `GET /api/ghostyles` provides stable, paginated
+   metadata; `GET /api/ghostyles/:id` provides one entry; and
+   `GET /api/ghostyles/:id/module.js` serves the module. To publish an entry,
+   add its metadata to `data/ghostyles/catalog.json` and its UTF-8 module to
+   `data/ghostyles/modules/<id>.js`. The catalog is a JSON array with IDs
+   matching `^[a-z0-9][a-z0-9-]{0,63}$`; module files must include a complete
+   `==Ghostyle==` / `==/Ghostyle==` header, avoid `import`, and stay within
+   512 KiB. The server supplies the module URL and SHA-256, and returns CORS
+   headers because modules may be read from a mirrored site. Only add reviewed
+   modules: the client executes them in the page with access to camera data.

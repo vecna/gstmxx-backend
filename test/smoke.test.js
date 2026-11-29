@@ -36,6 +36,13 @@ test("health endpoint works", async () => {
   ]);
 });
 
+test("Ghostyle list API is mounted as a public cross-origin endpoint", async () => {
+  const response = await fetch(`${baseUrl}/api/ghostyles`);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("access-control-allow-origin"), "*");
+  assert.deepEqual(await response.json(), { items: [], next_cursor: null });
+});
+
 test("API docs serve Swagger UI and the OpenAPI document", async () => {
   const specResponse = await fetch(`${baseUrl}/api/openapi.json`);
   assert.equal(specResponse.status, 200);
@@ -43,6 +50,7 @@ test("API docs serve Swagger UI and the OpenAPI document", async () => {
   const spec = await specResponse.json();
   assert.equal(spec.openapi, "3.1.0");
   assert.ok(spec.paths["/api/docs"]);
+  assert.ok(spec.paths["/api/ghostyles"]);
 
   const docsResponse = await fetch(`${baseUrl}/api/docs`);
   assert.equal(docsResponse.status, 200);

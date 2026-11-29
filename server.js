@@ -60,6 +60,7 @@ const { createFeedsRouter } = require("./routes/feeds.js");
 const { createLatestRouter } = require("./routes/latest.js");
 const { createProfileRouter } = require("./routes/profile.js");
 const { createGalleryRouter } = require("./routes/gallery.js");
+const { createGhostylesRouter } = require("./routes/ghostyles.js");
 const { createProfileStore } = require("./profileStore.js");
 const originLib = require("./lib/origin.js");
 const news = require("./services/news.js");
@@ -1672,6 +1673,14 @@ function createApp() {
     postDir: POST_DIR,
     baseUrl: BASE_URL,
     followerCount: (handle) => followerRows(handle).length
+  }));
+
+  app.use("/api/ghostyles", createGhostylesRouter({
+    directory: paths.GHOSTYLES_DIR,
+    rateLimit: {
+      windowMs: parsePositiveInt(process.env.GSTMXX_GHOSTYLES_RATE_WINDOW_MS, 15 * 60 * 1000),
+      max: parsePositiveInt(process.env.GSTMXX_GHOSTYLES_RATE_MAX, 120)
+    }
   }));
 
   app.use("/api/admin", createAdminRouter({

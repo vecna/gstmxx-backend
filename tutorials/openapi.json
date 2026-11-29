@@ -23,6 +23,7 @@
     { "name": "Uploads" },
     { "name": "Admin" },
     { "name": "Posts" },
+    { "name": "Ghostyles" },
     { "name": "Feeds" },
     { "name": "Latest" },
     { "name": "Fuzzer beta" },
@@ -452,6 +453,97 @@
             },
             "content": { "application/json": { "schema": { "type": "object", "additionalProperties": true } } }
           }
+        }
+      }
+    },
+    "/api/ghostyles": {
+      "get": {
+        "tags": ["Ghostyles"],
+        "summary": "List published Ghostyles, one page at a time",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Largest number of entries to return.",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 50, "default": 12 }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Opaque position returned as next_cursor by the previous page.",
+            "schema": { "type": "string", "maxLength": 256 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of published Ghostyles.",
+            "headers": {
+              "Access-Control-Allow-Origin": { "schema": { "type": "string", "const": "*" } },
+              "Cache-Control": { "schema": { "type": "string" } }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/GhostyleList" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/GhostyleBadRequest" },
+          "429": { "$ref": "#/components/responses/GhostyleRateLimited" },
+          "500": { "$ref": "#/components/responses/GhostyleServerError" },
+          "503": { "$ref": "#/components/responses/GhostyleUnavailable" }
+        }
+      }
+    },
+    "/api/ghostyles/{id}": {
+      "get": {
+        "tags": ["Ghostyles"],
+        "summary": "Get one Ghostyle entry by ID",
+        "parameters": [{ "$ref": "#/components/parameters/GhostyleId" }],
+        "responses": {
+          "200": {
+            "description": "The published entry.",
+            "headers": {
+              "Access-Control-Allow-Origin": { "schema": { "type": "string", "const": "*" } },
+              "Cache-Control": { "schema": { "type": "string" } }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/GhostyleEntry" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/GhostyleBadRequest" },
+          "404": { "$ref": "#/components/responses/GhostyleNotFound" },
+          "429": { "$ref": "#/components/responses/GhostyleRateLimited" },
+          "500": { "$ref": "#/components/responses/GhostyleServerError" },
+          "503": { "$ref": "#/components/responses/GhostyleUnavailable" }
+        }
+      }
+    },
+    "/api/ghostyles/{id}/module.js": {
+      "get": {
+        "tags": ["Ghostyles"],
+        "summary": "Get the JavaScript module for one Ghostyle",
+        "parameters": [{ "$ref": "#/components/parameters/GhostyleId" }],
+        "responses": {
+          "200": {
+            "description": "UTF-8 ES module source, at most 512 KiB.",
+            "headers": {
+              "Access-Control-Allow-Origin": { "schema": { "type": "string", "const": "*" } },
+              "Cache-Control": { "schema": { "type": "string" } }
+            },
+            "content": {
+              "text/javascript": {
+                "schema": { "type": "string", "maxLength": 524288 }
+              }
+            }
+          },
+          "404": { "$ref": "#/components/responses/GhostyleNotFound" },
+          "429": { "$ref": "#/components/responses/GhostyleRateLimited" },
+          "500": { "$ref": "#/components/responses/GhostyleServerError" },
+          "503": { "$ref": "#/components/responses/GhostyleUnavailable" }
         }
       }
     },
@@ -1019,9 +1111,71 @@
           "minLength": 1,
           "pattern": "^[^/]+$"
         }
+      },
+      "GhostyleId": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" }
       }
     },
     "responses": {
+      "GhostyleBadRequest": {
+        "description": "The limit, cursor, or ID is invalid.",
+        "headers": {
+          "Access-Control-Allow-Origin": { "schema": { "type": "string", "const": "*" } }
+        },
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/GhostyleError" }
+          }
+        }
+      },
+      "GhostyleNotFound": {
+        "description": "No published Ghostyle has this ID.",
+        "headers": {
+          "Access-Control-Allow-Origin": { "schema": { "type": "string", "const": "*" } }
+        },
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/GhostyleError" }
+          }
+        }
+      },
+      "GhostyleRateLimited": {
+        "description": "Per-IP read rate limit reached.",
+        "headers": {
+          "Access-Control-Allow-Origin": { "schema": { "type": "string", "const": "*" } },
+          "Retry-After": { "schema": { "type": "integer" } }
+        },
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/GhostyleError" }
+          }
+        }
+      },
+      "GhostyleServerError": {
+        "description": "Unexpected server error.",
+        "headers": {
+          "Access-Control-Allow-Origin": { "schema": { "type": "string", "const": "*" } }
+        },
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/GhostyleError" }
+          }
+        }
+      },
+      "GhostyleUnavailable": {
+        "description": "Published content is temporarily unavailable.",
+        "headers": {
+          "Access-Control-Allow-Origin": { "schema": { "type": "string", "const": "*" } }
+        },
+        "content": {
+          "application/json": {
+            "schema": { "$ref": "#/components/schemas/GhostyleError" }
+          }
+        }
+      },
       "BadRequest": {
         "description": "Bad request.",
         "content": {
@@ -1133,6 +1287,50 @@
       "MediaClass": {
         "type": "string",
         "enum": ["pictures", "videos"]
+      },
+      "GhostyleError": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {
+          "error": { "type": "string" },
+          "message": { "type": "string" }
+        }
+      },
+      "GhostyleMeasurement": {
+        "type": "object",
+        "properties": {
+          "escape_rate": { "type": "number", "minimum": 0, "maximum": 1 },
+          "threshold": { "type": "number" },
+          "tool": { "type": "string", "maxLength": 40 }
+        }
+      },
+      "GhostyleEntry": {
+        "type": "object",
+        "required": ["id", "url"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+          "name": { "type": "string", "maxLength": 80 },
+          "url": { "type": "string", "format": "uri-reference" },
+          "author": { "type": "string", "maxLength": 80 },
+          "version": { "type": "string", "maxLength": 24 },
+          "licence": { "type": "string", "maxLength": 40 },
+          "release_date": { "type": "string", "format": "date" },
+          "description": { "type": "string", "maxLength": 400 },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "measured": { "$ref": "#/components/schemas/GhostyleMeasurement" }
+        }
+      },
+      "GhostyleList": {
+        "type": "object",
+        "required": ["items"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 50,
+            "items": { "$ref": "#/components/schemas/GhostyleEntry" }
+          },
+          "next_cursor": { "type": ["string", "null"], "maxLength": 256 }
+        }
       },
       "ErrorResponse": {
         "type": "object",
