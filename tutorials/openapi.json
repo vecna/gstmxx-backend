@@ -27,6 +27,7 @@
     { "name": "Feeds" },
     { "name": "Latest" },
     { "name": "Fuzzer beta" },
+    {"name": "Face sets", "description": "Pictures of volunteers' faces for the false-positive research. Private: no route returns a picture to the public."},
     { "name": "Federation" },
     { "name": "Static media" }
   ],
@@ -151,6 +152,192 @@
           "403": { "description": "Deletion token does not match." },
           "404": { "description": "Deletable submission not found." },
           "410": { "description": "Legacy submission was already deleted." }
+        }
+      }
+    },
+    "/api/face-sets/consent": {
+      "get": {
+        "tags": [
+          "Face sets"
+        ],
+        "summary": "Read the consent text, its version and the limits",
+        "responses": {
+          "200": {
+            "description": "Consent text for the Local Fuzzer to show.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FaceSetConsent"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/face-sets": {
+      "post": {
+        "tags": [
+          "Face sets"
+        ],
+        "summary": "Send 1 to 9 pictures of one face for the research on false positives",
+        "description": "The pictures stay in memory until MediaPipe has counted the faces. A picture with no face, or more than one, is dropped before the package is saved. Metadata (EXIF, comments) is removed.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "manifest",
+                  "frames"
+                ],
+                "properties": {
+                  "manifest": {
+                    "type": "string",
+                    "description": "JSON text, see FaceSetManifest."
+                  },
+                  "frames": {
+                    "type": "array",
+                    "maxItems": 9,
+                    "items": {
+                      "type": "string",
+                      "format": "binary"
+                    },
+                    "description": "JPEG pictures named frame-00.jpg to frame-08.jpg, 160 to 1024 px, 400 KB at most."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Saved. The set waits for a review.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FaceSetReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Manifest or picture refused. Nothing saved."
+          },
+          "413": {
+            "description": "A picture is too large. Nothing saved."
+          },
+          "422": {
+            "description": "No face in the frontal picture. Nothing saved."
+          },
+          "429": {
+            "description": "Too many face sets from this address."
+          },
+          "503": {
+            "description": "The face check cannot run. Nothing saved."
+          }
+        }
+      }
+    },
+    "/api/face-sets/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Uuid"
+          }
+        },
+        {
+          "name": "X-Delete-Token",
+          "in": "header",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "Face sets"
+        ],
+        "summary": "Read the state of a face set, as its owner",
+        "responses": {
+          "200": {
+            "description": "State: pending, approved, rejected, expired or deleted. Never a picture."
+          },
+          "403": {
+            "description": "Delete token does not match."
+          },
+          "404": {
+            "description": "Face set not found."
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Face sets"
+        ],
+        "summary": "Remove the pictures of a face set, pending or accepted",
+        "responses": {
+          "200": {
+            "description": "Pictures removed from the server and from the exports."
+          },
+          "403": {
+            "description": "Delete token does not match."
+          },
+          "404": {
+            "description": "Face set not found."
+          },
+          "410": {
+            "description": "The pictures were already removed."
+          }
+        }
+      }
+    },
+    "/api/research/{experiment}/{version}/{file}": {
+      "get": {
+        "tags": [
+          "Face sets"
+        ],
+        "summary": "Read a file of a synthetic research set",
+        "description": "Served only when dataset.json of the set says \"synthetic\": true. Each other folder answers 404.",
+        "parameters": [
+          {
+            "name": "experiment",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Path in the set, for example faces/001/front.jpg."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file."
+          },
+          "404": {
+            "description": "Not found, or not a synthetic set."
+          }
         }
       }
     },
@@ -423,6 +610,202 @@
           "400": { "$ref": "#/components/responses/BadRequest" },
           "401": { "$ref": "#/components/responses/BasicAuthRequired" },
           "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/api/admin/face-sets/": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Review page for face sets",
+        "security": [
+          {
+            "adminBasic": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTML page."
+          },
+          "401": {
+            "description": "Authentication required."
+          }
+        }
+      }
+    },
+    "/api/admin/face-sets/summary": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Number of face sets in each state",
+        "security": [
+          {
+            "adminBasic": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Counts."
+          },
+          "401": {
+            "description": "Authentication required."
+          }
+        }
+      }
+    },
+    "/api/admin/face-sets/pending": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Face sets that wait for a review",
+        "security": [
+          {
+            "adminBasic": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Pending face sets with preview URLs."
+          },
+          "401": {
+            "description": "Authentication required."
+          }
+        }
+      }
+    },
+    "/api/admin/face-sets/{id}/frames/{file}": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "One picture of a pending face set",
+        "security": [
+          {
+            "adminBasic": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^frame-\\d{2}\\.jpg$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "JPEG picture, not cached."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "404": {
+            "description": "Not a picture of a pending face set."
+          }
+        }
+      }
+    },
+    "/api/admin/face-sets/{id}/approve": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Accept a face set, with the option to remove pictures",
+        "security": [
+          {
+            "adminBasic": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "drop": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "File names to remove. The frontal picture cannot be removed."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Accepted."
+          },
+          "400": {
+            "description": "Unknown file, or the frontal picture."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "404": {
+            "description": "Pending face set not found."
+          }
+        }
+      }
+    },
+    "/api/admin/face-sets/{id}/reject": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Reject a face set and remove its pictures",
+        "security": [
+          {
+            "adminBasic": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Rejected."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "404": {
+            "description": "Pending face set not found."
+          }
         }
       }
     },
@@ -1970,6 +2353,173 @@
           "interactionTarget": { "$ref": "#/components/schemas/Url" }
         },
         "additionalProperties": true
+      },
+      "FaceSetConsent": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "consentVersion": {
+            "type": "string",
+            "example": "faces-2026-12-v1"
+          },
+          "researchUrl": {
+            "type": "string",
+            "format": "uri"
+          },
+          "text": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "limits": {
+            "type": "object",
+            "properties": {
+              "maxFrames": {
+                "type": "integer",
+                "example": 9
+              },
+              "maxFrameBytes": {
+                "type": "integer"
+              },
+              "minSide": {
+                "type": "integer"
+              },
+              "maxSide": {
+                "type": "integer"
+              },
+              "pendingDays": {
+                "type": "integer",
+                "example": 30
+              }
+            }
+          }
+        }
+      },
+      "FaceSetManifest": {
+        "type": "object",
+        "required": [
+          "schemaVersion",
+          "consentVersion",
+          "consent",
+          "frames"
+        ],
+        "properties": {
+          "schemaVersion": {
+            "const": "1"
+          },
+          "consentVersion": {
+            "const": "faces-2026-12-v1"
+          },
+          "consent": {
+            "const": true
+          },
+          "app": {
+            "type": "object",
+            "properties": {
+              "version": {
+                "type": "string"
+              }
+            }
+          },
+          "method": {
+            "type": "object"
+          },
+          "fuzzerResultId": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional public ID from POST /api/fuzzer-results. Stored in the private record only."
+          },
+          "frames": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 9,
+            "items": {
+              "type": "object",
+              "required": [
+                "file",
+                "yaw",
+                "pitch"
+              ],
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "pattern": "^frame-\\d{2}\\.jpg$"
+                },
+                "yaw": {
+                  "type": "number",
+                  "minimum": -90,
+                  "maximum": 90
+                },
+                "pitch": {
+                  "type": "number",
+                  "minimum": -90,
+                  "maximum": 90
+                },
+                "roll": {
+                  "type": "number",
+                  "minimum": -180,
+                  "maximum": 180
+                },
+                "anchor": {
+                  "type": "boolean",
+                  "description": "True for exactly one frame: the frontal picture."
+                }
+              }
+            }
+          }
+        }
+      },
+      "FaceSetReceipt": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "faceSetId": {
+            "$ref": "#/components/schemas/Uuid"
+          },
+          "deleteToken": {
+            "type": "string",
+            "description": "Shown once. It is the only way to delete the pictures."
+          },
+          "status": {
+            "const": "pending"
+          },
+          "accepted": {
+            "type": "integer"
+          },
+          "dropped": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "reason": {
+                  "enum": [
+                    "no-face",
+                    "more-than-one-face",
+                    "unreadable"
+                  ]
+                }
+              }
+            }
+          },
+          "pendingDays": {
+            "type": "integer",
+            "example": 30
+          }
+        }
       }
     }
   }

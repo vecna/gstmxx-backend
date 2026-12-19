@@ -48,6 +48,20 @@ as plain Markdown.
   **`GSTMXX_UPLOAD_RATE_MAX`** (default `20`) — per-IP limit on `POST
   /api/uploads`.
 
+### Face sets for research
+See `tutorials/face-sets.md` for the whole feature.
+- **`GSTMXX_FACE_CHECK_PYTHON`** (default `python3`) — the Python that has the
+  `mediapipe` package. Without it `POST /api/face-sets` answers 503.
+- **`GSTMXX_FACE_LANDMARKER_MODEL`** — path of `face_landmarker.task`. Default:
+  `lab-js/vendor/` in the client folder, then in `../ghostmaxxing`.
+- **`GSTMXX_FACE_CHECK_ISOLATE`** (`unshare` or unset) — run the face check in
+  a network namespace with no interface. Recommended on Linux.
+- **`GSTMXX_FACE_SETS_RATE_WINDOW_MS`** (default `86400000` = 24 h) and
+  **`GSTMXX_FACE_SETS_RATE_MAX`** (default `5`) — per-IP limit on `POST
+  /api/face-sets`.
+- The 30 days before a pending face set is deleted are not a setting: the
+  consent text promises that number.
+
 ### Diagnostics (optional) and test-only
 - **`DEBUG`** — enable structured logs, e.g. `DEBUG=gstmxx:flow` (also `http`,
   `store`, `activitypub`). Tokens and post bodies are never logged.
@@ -70,7 +84,17 @@ Back up, treated as **secrets** where noted:
     Ghostyle metadata and executable source modules.
 - **`storage/approved/`** and **`storage/thumbnails/`** — published media.
 
+- **`data/face-sets/`** — the ledger of the face sets given for research.
+- **`storage/research/`** — public synthetic research data (also in git).
+
+Decide before you back up:
+- **`storage/face-sets/approved/`** — faces of volunteers. A backup keeps a
+  face after its owner deleted it. Leave it out, or keep these backups
+  encrypted and short-lived (`tutorials/face-sets.md`).
+
 Do **not** back up:
+- **`storage/face-sets/incoming/`** and **`storage/face-sets/exports/`** —
+  temporary copies of faces.
 - **`storage/incoming/`** — ephemeral pre-moderation media.
 - the built static client — regenerate it from the client repo.
 
