@@ -98,3 +98,16 @@ These checks were run after the split, without attempting any test fixes.
   port collisions.
 - If you want the full-cycle HTTP trace during investigation, leave
   `GSTMXX_CYCLE_TRACE` enabled (default behavior in this suite).
+
+## Face sets for research
+
+`test/face-sets.test.js` tests the intake, the review, the 30-day cleanup, the
+export and the public route for synthetic research data with a fake face check.
+It needs no Python.
+
+`test/face-sets.facecheck.test.js` uses the real MediaPipe face check. Two of
+its tests are skipped when Python, the `mediapipe` package or the
+`face_landmarker.task` model is not on the machine (the model is looked for in
+`../ghostmaxxing/lab-js/vendor/`, or set `GSTMXX_FACE_LANDMARKER_MODEL`). CI
+does not install MediaPipe, so CI skips them: run them on a machine that has
+it before a release.

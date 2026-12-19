@@ -11,6 +11,12 @@
  * (posts, uploads ledger, keys, followers, kv) and `storage/approved` +
  * `storage/thumbnails`. Do NOT back up `storage/incoming` — it is ephemeral
  * pre-moderation media.
+ *
+ * Face sets (`data/face-sets`, `storage/face-sets`) are pictures of the faces
+ * of volunteers, given for one research purpose. They are never served to the
+ * public and never committed. A backup of `storage/face-sets/approved` keeps a
+ * face that its owner deleted until that backup expires: keep such backups
+ * short-lived, or leave the folder out.
  */
 
 const path = require("node:path");
@@ -29,6 +35,9 @@ const UPLOADS_DIR = path.join(DATA_DIR, "uploads");
 
 /** Anonymous Local Fuzzer beta submissions, one JSON record per contribution. */
 const FUZZER_RESULTS_DIR = path.join(DATA_DIR, "fuzzer-results");
+
+/** Ledger of the face sets given for research, one JSON file per submission. */
+const FACE_SETS_DIR = path.join(DATA_DIR, "face-sets");
 
 /** Published Ghostyle catalog and executable modules. */
 const GHOSTYLES_DIR = path.join(DATA_DIR, "ghostyles");
@@ -54,6 +63,24 @@ const STORAGE_THUMBNAILS_DIR = path.join(STORAGE_DIR, "thumbnails");
  */
 const STORAGE_PROFILE_DIR = path.join(STORAGE_DIR, "profile");
 
+/** Face pictures given for research. Private: no route serves these to the public. */
+const STORAGE_FACE_SETS_DIR = path.join(STORAGE_DIR, "face-sets");
+
+/** Face sets that wait for a review. Deleted after 30 days with no decision. */
+const STORAGE_FACE_SETS_INCOMING_DIR = path.join(STORAGE_FACE_SETS_DIR, "incoming");
+
+/** Face sets that a reviewer accepted. */
+const STORAGE_FACE_SETS_APPROVED_DIR = path.join(STORAGE_FACE_SETS_DIR, "approved");
+
+/** Copies of the accepted face sets, in the layout that the analysis reads. */
+const STORAGE_FACE_SETS_EXPORTS_DIR = path.join(STORAGE_FACE_SETS_DIR, "exports");
+
+/**
+ * Research data that is public: only sets where `dataset.json` says
+ * `"synthetic": true` are served, by `routes/research-data.js`.
+ */
+const STORAGE_RESEARCH_DIR = path.join(STORAGE_DIR, "research");
+
 /**
  * Directories that must exist before the server serves a request.
  * @type {ReadonlyArray<string>}
@@ -65,10 +92,13 @@ const RUNTIME_DIRS = Object.freeze([
   FUZZER_RESULTS_DIR,
   GHOSTYLES_DIR,
   GHOSTYLES_MODULES_DIR,
+  FACE_SETS_DIR,
   STORAGE_INCOMING_DIR,
   STORAGE_APPROVED_DIR,
   STORAGE_THUMBNAILS_DIR,
-  STORAGE_PROFILE_DIR
+  STORAGE_PROFILE_DIR,
+  STORAGE_FACE_SETS_INCOMING_DIR,
+  STORAGE_FACE_SETS_APPROVED_DIR
 ]);
 
 module.exports = {
@@ -79,6 +109,12 @@ module.exports = {
   FUZZER_RESULTS_DIR,
   GHOSTYLES_DIR,
   GHOSTYLES_MODULES_DIR,
+  FACE_SETS_DIR,
+  STORAGE_FACE_SETS_DIR,
+  STORAGE_FACE_SETS_INCOMING_DIR,
+  STORAGE_FACE_SETS_APPROVED_DIR,
+  STORAGE_FACE_SETS_EXPORTS_DIR,
+  STORAGE_RESEARCH_DIR,
   STORAGE_DIR,
   STORAGE_INCOMING_DIR,
   STORAGE_APPROVED_DIR,

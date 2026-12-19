@@ -56,6 +56,12 @@ const { startStaleUploadCleanup } = require("./services/cleanup.js");
 const { createUploadsRouter } = require("./routes/uploads.js");
 const { createFuzzerResultsRouter } = require("./routes/fuzzer-results.js");
 const { createAdminRouter } = require("./routes/admin.js");
+const faceSetStore = require("./faceSetStore.js");
+const { createFaceSetsRouter } = require("./routes/face-sets.js");
+const { createAdminFaceSetsRouter } = require("./routes/admin-face-sets.js");
+const { createResearchDataRouter } = require("./routes/research-data.js");
+const { createFaceCheck } = require("./services/faceCheck.js");
+const { startFaceSetCleanup } = require("./services/faceSetCleanup.js");
 const { createFeedsRouter } = require("./routes/feeds.js");
 const { createLatestRouter } = require("./routes/latest.js");
 const { createProfileRouter } = require("./routes/profile.js");
@@ -125,6 +131,30 @@ const OPENAPI_SPEC_PATH = path.join(__dirname, "tutorials", "openapi.json");
 const ACTORS = ["video", "ghostyles", "news", "clipboard"];
 const ADMIN_USER = process.env.GSTMXX_ADMIN_USER || "admin";
 const ADMIN_PASS = process.env.GSTMXX_ADMIN_PASS || "change-me-now-2026";
+
+/** Picture folders of the face sets given for research. Private. */
+const FACE_SET_DIRS = Object.freeze({
+  incoming: paths.STORAGE_FACE_SETS_INCOMING_DIR,
+  approved: paths.STORAGE_FACE_SETS_APPROVED_DIR,
+  exports: paths.STORAGE_FACE_SETS_EXPORTS_DIR
+});
+
+/**
+ * MediaPipe face check for the intake of face sets. The model is the file the
+ * lab uses in the browser: it comes with the installed client, or from the
+ * ghostmaxxing checkout beside this repository.
+ */
+const faceCheck = createFaceCheck({
+  python: process.env.GSTMXX_FACE_CHECK_PYTHON || "python3",
+  model: process.env.GSTMXX_FACE_LANDMARKER_MODEL || undefined,
+  modelCandidates: [
+    path.join(CLIENT_INTERFACE_DIR, "lab-js", "vendor", "face_landmarker.task"),
+    path.join(__dirname, "..", "ghostmaxxing", "lab-js", "vendor", "face_landmarker.task")
+  ],
+  isolate: process.env.GSTMXX_FACE_CHECK_ISOLATE === "unshare" ? "unshare" : "none"
+});
+/** "unknown" until the start-up test ends, then "ok" or "unavailable". */
+let faceCheckState = "unknown";
 
 /** Choose the ActivityPub publisher from the upload channel or clipboard metadata. */
 function actorForUpload(record) {
@@ -1683,6 +1713,34 @@ function createApp() {
     }
   }));
 
+  // Face sets for the research on false positives: pictures of the faces of
+  // volunteers. The intake checks each picture with MediaPipe before it saves
+  // anything, and no route serves these pictures to the public.
+  app.use("/api/face-sets", createFaceSetsRouter({
+    store: faceSetStore,
+    directory: paths.FACE_SETS_DIR,
+    dirs: FACE_SET_DIRS,
+    faceCheck,
+    baseUrl: BASE_URL,
+    rateLimit: {
+      windowMs: parsePositiveInt(process.env.GSTMXX_FACE_SETS_RATE_WINDOW_MS, 24 * 60 * 60 * 1000),
+      max: parsePositiveInt(process.env.GSTMXX_FACE_SETS_RATE_MAX, 5)
+    }
+  }));
+
+  // Public files of the research sets that have no real person (synthetic only).
+  app.use("/api/research", createResearchDataRouter({ directory: paths.STORAGE_RESEARCH_DIR }));
+
+  // Mounted before the moderation router, which owns the rest of /api/admin.
+  app.use("/api/admin/face-sets", createAdminFaceSetsRouter({
+    store: faceSetStore,
+    directory: paths.FACE_SETS_DIR,
+    dirs: FACE_SET_DIRS,
+    htmlPath: path.join(__dirname, "admin", "face-sets.html"),
+    adminUser: ADMIN_USER,
+    adminPass: ADMIN_PASS
+  }));
+
   app.use("/api/admin", createAdminRouter({
     uploadStore,
     uploadsDir: paths.UPLOADS_DIR,
@@ -2063,7 +2121,10 @@ function createApp() {
         canFederate: ORIGIN_INFO.federable,
         originIsPrivate: ORIGIN_INFO.private,
         originIsInsecure: ORIGIN_INFO.insecure
-      }
+      },
+      // "ok" when the intake of face sets can check pictures with MediaPipe.
+      // In every other state POST /api/face-sets answers 503 and saves nothing.
+      faceCheck: faceCheckState
     });
   });
 
@@ -2162,6 +2223,16 @@ function startServer() {
     dirs: paths.mediaDirs,
     staleDays: parsePositiveInt(process.env.GSTMXX_STALE_DAYS, 14)
   });
+
+  // A face set that nobody accepted in 30 days is deleted. The consent text
+  // promises this number: the sweep has no setting to make it longer.
+  startFaceSetCleanup({ store: faceSetStore, directory: paths.FACE_SETS_DIR, dirs: FACE_SET_DIRS });
+
+  setImmediate(() => faceCheck.selfTest().then((result) => {
+    faceCheckState = result.ok ? "ok" : "unavailable";
+    if (result.ok) console.log(`[face-sets] face check ready (MediaPipe ${result.mediapipe}).`);
+    else console.warn(`[face-sets] face check is not available: ${result.message}. POST /api/face-sets will answer 503.`);
+  }));
 
   // Filter-actor digests. The server is already listening, so the catch-up pass
   // runs in the background (setImmediate) and never blocks the web surface;

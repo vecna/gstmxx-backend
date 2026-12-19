@@ -194,6 +194,30 @@ export includes legacy private records and is intended for operators.
 Include `data/fuzzer-results/` and its `annotations/` directory in the
 backend backup and retention policy.
 
+## Face sets for the false-positive research
+
+| Endpoint | Behavior |
+| --- | --- |
+| `GET /api/face-sets/consent` | Returns the consent text, its version, the limits and the link to the research page. |
+| `POST /api/face-sets` | Accepts a manifest and 1 to 9 JPEG pictures of one face. Returns `faceSetId` and a `deleteToken`. |
+| `GET /api/face-sets/:id` | Returns the state of a submission to its owner (`X-Delete-Token`). Never a picture. |
+| `DELETE /api/face-sets/:id` | Removes the pictures, pending or accepted (`X-Delete-Token`). |
+| `GET /api/research/:experiment/:version/...` | Serves the files of a research set, only if its `dataset.json` says `"synthetic": true`. |
+
+A volunteer sends a face set from the Local Fuzzer for one purpose: the
+research on false positives. The pictures stay in memory until MediaPipe has
+counted the faces. A picture with no face, or with more than one, is not
+saved. If the face check cannot run, the intake answers 503 and saves nothing.
+The pictures are private: no public route and no nginx alias reaches
+`storage/face-sets/`. A developer accepts or rejects each set on
+`/api/admin/face-sets/`. A set with no decision in 30 days is deleted.
+
+The face check needs Python with the `mediapipe` package and the
+`face_landmarker.task` model. Read `tutorials/face-sets.md` before you deploy:
+it has the install steps, the network isolation of MediaPipe, the review
+rules, the export (`npm run export:face-sets -- --name v0.2`), the dataset
+formats and the backup notes.
+
 ## Public Ghostyle list API
 
 The read-only endpoints `GET /api/ghostyles`, `GET /api/ghostyles/:id`, and
@@ -251,6 +275,12 @@ Basic Auth /api/admin
 │   │   └── server.js announce/digest hooks
 │   ├── POST /api/admin/reject/:id
 │   └── GET/POST /api/admin/compose -> admin/compose.html
+├── routes/admin-face-sets.js (mounted first, on /api/admin/face-sets)
+│   ├── GET / -> admin/face-sets.html
+│   ├── GET /pending, /summary -> faceSetStore.js -> data/face-sets/*.json
+│   ├── GET /:id/frames/:file -> storage/face-sets/incoming/<id>/ (pending only)
+│   ├── POST /:id/approve -> storage/face-sets/approved/<id>/
+│   └── POST /:id/reject -> pictures removed
 └── services/news.js -> services/preview.js
 ```
 
@@ -385,6 +415,11 @@ npm test
     ├── test/xml.test.js -> services/xml.js
     ├── test/preview.test.js -> services/preview.js
     ├── test/news.test.js -> services/news.js
+    ├── test/face-sets.test.js -> lib/face-sets.js, faceSetStore.js, routes/face-sets.js,
+    │       routes/admin-face-sets.js, routes/research-data.js, services/faceSetCleanup.js,
+    │       services/faceSetExport.js (fake face check, no Python)
+    ├── test/face-sets.facecheck.test.js -> server.js + services/faceCheck.js
+    │       (real MediaPipe; skipped if Python, mediapipe or the model is missing)
     └── test/likes.test.js -> services/likes.js
 
 npm run test:coverage

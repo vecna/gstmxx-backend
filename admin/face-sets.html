@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Ghostmaxxing face sets</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #101114;
+      color: #f2f3f5;
+    }
+    body { margin: 0; padding: 24px; background: #101114; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
+    h1 { font-size: 22px; margin: 0; }
+    a { color: #9ec1ff; }
+    .toolbar { display: flex; gap: 12px; align-items: center; }
+    button {
+      min-height: 36px; border: 1px solid #3a3e47; border-radius: 6px;
+      background: #191b20; color: #f2f3f5; padding: 0 12px; font: inherit; cursor: pointer;
+    }
+    button:disabled { cursor: wait; opacity: 0.55; }
+    #rule, #status { color: #aeb4c0; margin-bottom: 14px; line-height: 1.45; max-width: 70ch; }
+    #status { min-height: 20px; }
+    article { border: 1px solid #30343c; border-radius: 8px; background: #17191f; padding: 12px; margin-bottom: 14px; }
+    .meta { color: #aeb4c0; font-size: 13px; line-height: 1.45; margin: 6px 0 12px; word-break: break-word; }
+    .frames { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin-bottom: 12px; }
+    figure { margin: 0; border: 2px solid transparent; border-radius: 6px; overflow: hidden; background: #07080a; }
+    figure.anchor { border-color: #6a8fd8; }
+    figure.drop { opacity: 0.35; border-color: #8b3434; }
+    figure img { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; }
+    figcaption { padding: 6px 8px; font-size: 12px; color: #c9ced8; }
+    figcaption label { display: block; margin-top: 4px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .approve { border-color: #2f7d46; background: #174927; }
+    .reject { border-color: #8b3434; background: #4f1d1d; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Face sets for research</h1>
+    <div class="toolbar">
+      <a href="/api/admin/">Uploads</a>
+      <button id="refresh" type="button">Refresh</button>
+    </div>
+  </header>
+  <p id="rule">
+    Accept a face set when each picture shows the same person and is a plain picture of a face.
+    Remove a picture that shows another person. The frontal picture has a blue border: if it is wrong, reject the face set.
+    A face set that is not accepted in <span id="days">30</span> days is deleted by the server.
+  </p>
+  <div id="status">Loading…</div>
+  <main id="items" aria-live="polite"></main>
+
+  <script>
+    const itemsEl = document.getElementById('items');
+    const statusEl = document.getElementById('status');
+    const refreshEl = document.getElementById('refresh');
+
+    async function requestJson(url, options = {}) {
+      const response = await fetch(url, options);
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.message || `Request failed with ${response.status}`);
+      return body;
+    }
+
+    async function decide(item, action, article) {
+      refreshEl.disabled = true;
+      try {
+        const drop = action === 'approve'
+          ? [...article.querySelectorAll('input[type=checkbox]:checked')].map((box) => box.value)
+          : [];
+        const body = await requestJson(`/api/admin/face-sets/${item.id}/${action}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(action === 'approve' ? { drop } : {})
+        });
+        statusEl.textContent = action === 'approve'
+          ? `Accepted ${item.id}: ${body.frames} picture(s) kept, ${body.removed} removed.`
+          : `Rejected ${item.id}.`;
+        await load(true);
+      } catch (error) {
+        statusEl.textContent = error.message;
+      } finally {
+        refreshEl.disabled = false;
+      }
+    }
+
+    function renderItem(item) {
+      const article = document.createElement('article');
+      const title = document.createElement('strong');
+      title.textContent = item.id;
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      meta.textContent = [
+        `Received: ${item.createdAt}`,
+        `Deleted if not accepted before: ${item.expiresAt}`,
+        `App: ${item.appVersion || 'unknown'}`,
+        `Linked result: ${item.linkedResultId || 'none'}`,
+        `Pictures dropped at intake: ${item.droppedFrames}`
+      ].join(' | ');
+      const frames = document.createElement('div');
+      frames.className = 'frames';
+      for (const frame of item.frames) {
+        const figure = document.createElement('figure');
+        if (frame.anchor) figure.className = 'anchor';
+        const img = document.createElement('img');
+        img.src = frame.url;
+        img.alt = `${frame.file} of face set ${item.id}`;
+        const caption = document.createElement('figcaption');
+        caption.textContent = `${frame.anchor ? 'frontal · ' : ''}yaw ${frame.yaw}° pitch ${frame.pitch}°`;
+        if (!frame.anchor) {
+          const label = document.createElement('label');
+          const box = document.createElement('input');
+          box.type = 'checkbox';
+          box.value = frame.file;
+          box.addEventListener('change', () => figure.classList.toggle('drop', box.checked));
+          label.append(box, ' remove this picture');
+          caption.append(label);
+        }
+        figure.append(img, caption);
+        frames.append(figure);
+      }
+      const actions = document.createElement('div');
+      actions.className = 'actions';
+      const approve = document.createElement('button');
+      approve.className = 'approve';
+      approve.type = 'button';
+      approve.textContent = 'Accept';
+      approve.addEventListener('click', () => decide(item, 'approve', article));
+      const reject = document.createElement('button');
+      reject.className = 'reject';
+      reject.type = 'button';
+      reject.textContent = 'Reject and delete';
+      reject.addEventListener('click', () => decide(item, 'reject', article));
+      actions.append(approve, reject);
+      article.append(title, meta, frames, actions);
+      return article;
+    }
+
+    async function load(keepStatus = false) {
+      refreshEl.disabled = true;
+      itemsEl.replaceChildren();
+      try {
+        const [pending, summary] = await Promise.all([
+          requestJson('/api/admin/face-sets/pending'),
+          requestJson('/api/admin/face-sets/summary')
+        ]);
+        document.getElementById('days').textContent = summary.pendingDays;
+        const c = summary.counts;
+        const line = `${c.pending} pending, ${c.approved} accepted, ${c.rejected} rejected, ${c.expired} expired, ${c.deleted} deleted by the owner.`;
+        statusEl.textContent = keepStatus ? `${statusEl.textContent} ${line}` : line;
+        itemsEl.append(...pending.pending.map(renderItem));
+      } catch (error) {
+        statusEl.textContent = error.message;
+      } finally {
+        refreshEl.disabled = false;
+      }
+    }
+
+    refreshEl.addEventListener('click', () => load());
+    load();
+  </script>
+</body>
+</html>
