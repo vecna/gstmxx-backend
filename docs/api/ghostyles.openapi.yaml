@@ -1,0 +1,384 @@
+openapi: 3.0.3
+info:
+  title: Ghostmaxxing Ghostyle list API
+  version: 1.0.0
+  description: |
+    Read-only list of Ghostyles for the Ghostmaxxing tool (`/ghostmaxxing.html`).
+
+    The tool first shows the Ghostyles bundled with the site (`/ghostyles.json`).
+    It then asks this API for more, one page at a time, and appends them. If the
+    API is absent or fails, the tool keeps working with the bundled Ghostyles.
+
+    **What the client sends.** Only `limit`, `cursor` and a Ghostyle `id`. No
+    cookies, no credentials, no camera data, no face data and no identifier of
+    the person or the browser. The client sets `credentials: omit`.
+
+    **Executable content.** A Ghostyle is a JavaScript ES module. The client runs
+    it in the page, where it can read the camera picture. The operator of this
+    API is therefore trusted like the site itself. The client applies these
+    limits, and a server must respect them or its entries are dropped:
+
+    - `url` must resolve to the origin of the site or the origin of this API,
+      over HTTPS (plain HTTP is accepted for `localhost` only);
+    - the module must be at most 512 KiB;
+    - the module is fetched without credentials and redirects are refused;
+    - when `sha256` is present, the downloaded module must match it;
+    - `id` must match `^[a-z0-9][a-z0-9-]{0,63}$`.
+
+    The origin of this API is set by the site (default: the site backend, or
+    `<meta name="ghostmaxxing-api">` in `ghostmaxxing.html`). It cannot be set
+    from a link or a query parameter.
+
+    **Cross-origin use.** When the site and the API are on different origins
+    (a mirror, or `localhost:8080` with the backend on `localhost:4040`), every
+    response, including the module, needs `Access-Control-Allow-Origin`.
+
+    **Module format.** The same as the files in `/ghostyles/`: a module that
+    exports `onDraw` and/or `paintUV`, optionally `onInit`, `onClear`, `params`,
+    with a `==Ghostyle==` header. The module must not use `import`: it is
+    evaluated from a Blob URL, so relative imports do not resolve.
+  license:
+    name: AGPL-3.0-or-later
+    url: https://www.gnu.org/licenses/agpl-3.0.html
+  contact:
+    name: Ghostmaxxing
+    url: https://github.com/vecna/ghostmaxxing
+servers:
+  - url: https://ghostmaxxing.vecna.eu
+    description: Production
+  - url: http://localhost:4040
+    description: Local backend (gstmxx-backend default port)
+tags:
+  - name: ghostyles
+    description: Published Ghostyles
+security: []
+paths:
+  /api/ghostyles:
+    get:
+      tags: [ghostyles]
+      operationId: listGhostyles
+      summary: List published Ghostyles, one page at a time
+      description: |
+        Returns Ghostyles in a stable order chosen by the server. The client
+        requests the first page without `cursor` and each following page with
+        the `next_cursor` of the previous answer. A missing or `null`
+        `next_cursor` ends the list.
+
+        Entries whose `id` the client already has (for example a bundled
+        Ghostyle) are ignored by the client.
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Largest number of entries to return. The tool asks for 12.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 12
+        - name: cursor
+          in: query
+          required: false
+          description: Opaque position returned as `next_cursor` by the previous page.
+          schema:
+            type: string
+            maxLength: 256
+      responses:
+        '200':
+          description: One page of Ghostyles.
+          headers:
+            Access-Control-Allow-Origin:
+              $ref: '#/components/headers/AccessControlAllowOrigin'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GhostyleList'
+              examples:
+                firstPage:
+                  summary: First page, more pages follow
+                  value:
+                    items:
+                      - id: six-thin-lines-1090
+                        name: Six thin lines 1090
+                        url: /api/ghostyles/six-thin-lines-1090/module.js
+                        author: ghostyle-fuzz
+                        version: 1.0.0
+                        licence: AGPL-3.0-or-later
+                        release_date: '2026-11-20'
+                        description: Six line strokes of 5 by 1 cm at opacity 0.8.
+                        sha256: 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+                        measured:
+                          escape_rate: 0.92
+                          threshold: 0.6
+                          tool: ghostyle-fuzz 1.1.0
+                      - id: cheek-chevrons
+                        name: Cheek chevrons
+                        url: /api/ghostyles/cheek-chevrons/module.js
+                    next_cursor: eyJhZnRlciI6ImNoZWVrLWNoZXZyb25zIn0
+                lastPage:
+                  summary: Last page
+                  value:
+                    items:
+                      - id: brow-bands
+                        name: Brow bands
+                        url: /api/ghostyles/brow-bands/module.js
+                    next_cursor: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/ghostyles/{id}:
+    get:
+      tags: [ghostyles]
+      operationId: getGhostyle
+      summary: Get one Ghostyle entry by id
+      description: Used when a share link (`/ghostmaxxing.html?ghostyle={id}`) names a Ghostyle that is not bundled with the site.
+      parameters:
+        - $ref: '#/components/parameters/GhostyleId'
+      responses:
+        '200':
+          description: The entry.
+          headers:
+            Access-Control-Allow-Origin:
+              $ref: '#/components/headers/AccessControlAllowOrigin'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GhostyleEntry'
+              examples:
+                entry:
+                  value:
+                    id: cheek-chevrons
+                    name: Cheek chevrons
+                    url: /api/ghostyles/cheek-chevrons/module.js
+                    author: edne
+                    version: 1.2.0
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /api/ghostyles/{id}/module.js:
+    get:
+      tags: [ghostyles]
+      operationId: getGhostyleModule
+      summary: Get the JavaScript module of one Ghostyle
+      description: |
+        Suggested location of the module. The client does not build this path
+        itself: it loads whatever the entry's `url` names, after the checks in
+        the description above. A server may keep modules elsewhere on the same
+        origin.
+      parameters:
+        - $ref: '#/components/parameters/GhostyleId'
+      responses:
+        '200':
+          description: ES module source, UTF-8, at most 512 KiB.
+          headers:
+            Access-Control-Allow-Origin:
+              $ref: '#/components/headers/AccessControlAllowOrigin'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+          content:
+            text/javascript:
+              schema:
+                type: string
+                maxLength: 524288
+              example: |
+                /**
+                 * ==Ghostyle==
+                 * @name         Cheek chevrons
+                 * @version      1.2.0
+                 * @author       edne
+                 * @release_date 2026-11-02
+                 * @description  Two chevrons on each cheek, in canonical UV space.
+                 * ==/Ghostyle==
+                 */
+                export const textureSize = 1024;
+                export function paintUV(ctx) {
+                   ctx.fillStyle = '#00ff00';
+                   ctx.fillRect(200, 520, 160, 60);
+                }
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+components:
+  parameters:
+    GhostyleId:
+      name: id
+      in: path
+      required: true
+      description: Ghostyle identifier.
+      schema:
+        type: string
+        pattern: '^[a-z0-9][a-z0-9-]{0,63}$'
+      example: cheek-chevrons
+  headers:
+    AccessControlAllowOrigin:
+      description: Required when the site and the API are on different origins. `*` is enough because requests carry no credentials.
+      schema:
+        type: string
+      example: '*'
+    CacheControl:
+      description: Caching is the server's choice. The client adds no cache-busting.
+      schema:
+        type: string
+      example: public, max-age=300
+  schemas:
+    GhostyleEntry:
+      type: object
+      description: |
+        One Ghostyle. `id`, `url` and `name` have the meaning they have in the
+        site's `/ghostyles.json`. The other fields are optional and are shown in
+        the tool's Info panel. Unknown fields are ignored.
+      required: [id, url]
+      properties:
+        id:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9-]{0,63}$'
+          description: Stable identifier. Used in share links and in the saved list.
+          example: cheek-chevrons
+        name:
+          type: string
+          maxLength: 80
+          description: Display name. The client shows `id` when it is missing and cuts longer values.
+          example: Cheek chevrons
+        url:
+          type: string
+          format: uri-reference
+          description: Location of the ES module, absolute or relative to the list URL. Must be on the site origin or the API origin.
+          example: /api/ghostyles/cheek-chevrons/module.js
+        author:
+          type: string
+          maxLength: 80
+        version:
+          type: string
+          maxLength: 24
+          example: 1.2.0
+        licence:
+          type: string
+          maxLength: 40
+          description: SPDX identifier of the module's licence.
+          example: AGPL-3.0-or-later
+        release_date:
+          type: string
+          format: date
+          example: '2026-11-02'
+        description:
+          type: string
+          maxLength: 400
+        sha256:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: SHA-256 of the module source as served, lowercase hex. When present, the client refuses a module that does not match.
+        measured:
+          $ref: '#/components/schemas/Measurement'
+    Measurement:
+      type: object
+      description: Result reported by the tool that produced or tested the Ghostyle. Shown as information. It is a result on one set of test poses, not a property of every face.
+      properties:
+        escape_rate:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+          description: Share of test poses in which the face was not detected or its distance passed the threshold.
+          example: 0.92
+        threshold:
+          type: number
+          format: double
+          description: Match threshold used for the measurement.
+          example: 0.6
+        tool:
+          type: string
+          maxLength: 40
+          example: ghostyle-fuzz 1.1.0
+    GhostyleList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/GhostyleEntry'
+        next_cursor:
+          type: string
+          nullable: true
+          maxLength: 256
+          description: Value for the `cursor` parameter of the next request. `null` or absent on the last page.
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          description: Stable machine-readable code.
+          example: not_found
+        message:
+          type: string
+          description: Explanation for developers.
+  responses:
+    BadRequest:
+      description: The `limit`, `cursor` or `id` is not valid.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: invalid_cursor
+            message: The cursor is not recognised. Start again without it.
+    NotFound:
+      description: No published Ghostyle has this id.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: not_found
+    TooManyRequests:
+      description: Rate limit reached.
+      headers:
+        Retry-After:
+          description: Seconds to wait before the next request.
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: rate_limited
+    ServerError:
+      description: Unexpected server error.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: server_error
+    Unavailable:
+      description: The list is temporarily unavailable. The tool continues with the bundled Ghostyles.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: unavailable
