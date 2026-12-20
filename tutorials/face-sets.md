@@ -154,11 +154,60 @@ npm run export:face-sets -- --name v0.2
 
 This writes `storage/face-sets/exports/v0.2/` with the accepted face sets and
 a `dataset.json`. Run it with the same `LAB_DATA_DIR` and `GSTMXX_STORAGE_DIR`
-as the service. The folder is private. Publish numbers only.
+as the service. The folder is private.
 
-When an owner deletes a face set, the backend removes it from each export in
-`storage/face-sets/exports/`. A copy that you moved to another machine is not
-cleaned: do the analysis on the server, or export again before each run.
+Then, in the `ghostmaxxing` checkout (it needs the Chromium of Playwright):
+
+```sh
+node scripts-dev/false-positives.cjs measure --dataset <export folder>
+node scripts-dev/false-positives.cjs analyse --dataset <export folder>
+```
+
+`measure` takes about 3 seconds for each picture with two Ghostyles on a
+machine with no GPU. The analysis writes these files in the export folder:
+
+| File | What it has | Who can see it |
+| --- | --- | --- |
+| `measurements.json` | The face descriptor of each picture, clean and with each Ghostyle. A descriptor is biometric data. | Private |
+| `results.json` | All the statistics, with a row for each person and the points of the map. | Private |
+| `results.public.json` | Sums, rates, summaries and histograms. No identity, no picture name, no descriptor. | Can be published |
+
+The rules of the public file are in `ghostmaxxing`,
+`scripts-dev/false-positives/stats.mjs` (`publicResults`, an allow-list):
+
+- There is no public file below 10 identities: with so few persons a number
+  can describe one person.
+- A group of probes (one pose, one range of head turn) below 5 shows its size
+  only.
+- The points of the descriptor map are not in the file. `analyse --public-map`
+  adds them: two numbers for each picture, the identities in a random order.
+  Decide this before you publish. The consent text says "numbers only".
+- No painted picture of a real person is saved (`--composites` is refused).
+- `page --dataset` refuses a face set of real persons.
+
+To publish the numbers, copy the public file to the site repository and
+build the method page:
+
+```sh
+cp <export folder>/results.public.json ../ghostmaxxing/data/false-positives/results.public.json
+cd ../ghostmaxxing && node scripts-dev/false-positives.cjs page
+```
+
+The page builder reads that file only, and it refuses a file that is not a
+public results file. The page shows the numbers of the real persons beside the
+generated faces, with no picture of a real person. The same page
+(`/research-false-positives.html`) is what a volunteer reads before the
+consent: `RESEARCH_PATH` in `lib/face-sets.js` links to it. If you change a
+promise of the consent text, change that page too
+(`ghostmaxxing/scripts-dev/false-positives/page.cjs`).
+
+When an owner deletes a face set, the backend removes its pictures from each
+export in `storage/face-sets/exports/`, and deletes `measurements.json`,
+`results.json` and `composites/` there: run the analysis again.
+`results.public.json` stays, because it has sums only. A copy that you moved
+to another machine is not cleaned: do the analysis in the export folder on
+the server. If you must copy an export, delete the copy after the analysis and
+export again before each run.
 
 ### Dataset formats
 
@@ -183,8 +232,11 @@ identity has its own measured angles, and 1 to 9 pictures.
     "frames": [ { "file": "faces/001/frame-00.jpg", "yaw": 1.2, "pitch": -0.5, "roll": 0.3, "anchor": true } ] } ] }
 ```
 
-The analysis script in ghostmaxxing reads format 1 today. The reader for
-format 2 is the next step of the research plan.
+The analysis script in ghostmaxxing reads the two formats. For format 2 it
+gives each picture the name of a pose from its angles (yaw: negative is left;
+pitch: positive is up; below 8 degrees the head is not turned), and it also
+groups the probes by the head turn from the frontal picture. An identity with
+the frontal picture only is in the gallery and has no probe.
 
 ## Public research data
 

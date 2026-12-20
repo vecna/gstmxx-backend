@@ -350,6 +350,36 @@ test("accept moves the pictures, can remove some of them, and closes the preview
   assert.equal(fs.existsSync(path.join(exported.folder, "faces", mine.id)), false);
 });
 
+test("an owner delete also removes what the analysis made from the export", async () => {
+  plan = (buffers) => buffers.map(() => 1);
+  const first = await (await send(manifest(2))).json();
+  const second = await (await send(manifest(2))).json();
+  for (const item of [first, second]) {
+    await fetch(`${base}/api/admin/face-sets/${item.faceSetId}/approve`, { method: "POST", headers: { Authorization: adminHeader, "Content-Type": "application/json" }, body: "{}" });
+  }
+  const exported = exportFaceSets({ store, directory, dirs, name: "with-analysis" });
+  const other = exportFaceSets({ store, directory, dirs, name: "older-export" });
+  const inExport = (name) => path.join(exported.folder, name);
+  // What ghostmaxxing/scripts-dev/false-positives.cjs writes in the folder of a face set.
+  fs.writeFileSync(inExport("measurements.json"), JSON.stringify({ images: [{ identity: "001", clean: { descriptor: [0.1, 0.2] } }] }));
+  fs.writeFileSync(inExport("results.json"), JSON.stringify({ perIdentity: [{ id: "001" }] }));
+  fs.writeFileSync(inExport("results.public.json"), JSON.stringify({ public: true, counts: { identities: 2 } }));
+  fs.mkdirSync(path.join(inExport("composites"), "some-ghostyle", "001"), { recursive: true });
+  fs.writeFileSync(path.join(inExport("composites"), "some-ghostyle", "001", "frame-00.jpg"), picture(0));
+  fs.writeFileSync(path.join(other.folder, "measurements.json"), "{}");
+
+  const removed = await fetch(`${base}/api/face-sets/${first.faceSetId}`, { method: "DELETE", headers: { "X-Delete-Token": first.deleteToken } });
+  assert.equal(removed.status, 200);
+  for (const name of ["measurements.json", "results.json", "composites"]) assert.equal(fs.existsSync(inExport(name)), false, name);
+  assert.equal(fs.existsSync(path.join(other.folder, "measurements.json")), false);
+  assert.equal(fs.existsSync(inExport("results.public.json")), true); // sums only
+  const left = JSON.parse(fs.readFileSync(inExport("dataset.json"), "utf8"));
+  assert.equal(left.identities.some((identity) => identity.faceSetId === first.faceSetId), false);
+  assert.equal(left.identities.some((identity) => identity.faceSetId === second.faceSetId), true);
+  assert.equal(left.removedAfterExport, 1);
+  await fetch(`${base}/api/face-sets/${second.faceSetId}`, { method: "DELETE", headers: { "X-Delete-Token": second.deleteToken } });
+});
+
 test("reject removes the pictures and keeps only a small record", async () => {
   plan = (buffers) => buffers.map(() => 1);
   const body = await (await send(manifest(2))).json();

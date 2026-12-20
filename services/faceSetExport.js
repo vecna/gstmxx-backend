@@ -18,6 +18,15 @@ const path = require("node:path");
 const NAME = /^[a-z0-9][a-z0-9.-]{0,63}$/;
 
 /**
+ * Files that the analysis writes in an export, with data for each person:
+ * the face descriptors (`measurements.json`), a row for each identity
+ * (`results.json`) and painted pictures (`composites/`). When a person deletes
+ * a face set, these files are removed whole: the analysis must run again.
+ * `results.public.json` has sums and rates only, and it stays.
+ */
+const DERIVED_PRIVATE = ["measurements.json", "results.json", "composites"];
+
+/**
  * Write a new export. A folder with the same name is replaced.
  *
  * @param {Object} deps
@@ -67,7 +76,8 @@ function exportFaceSets(deps) {
 }
 
 /**
- * Remove one face set from every export that has it.
+ * Remove one face set from every export that has it: its pictures, its entry
+ * in `dataset.json`, and the files that the analysis made from the export.
  *
  * @param {string} exportsDir
  * @param {string} faceSetId
@@ -94,6 +104,7 @@ function purgeFromExports(exportsDir, faceSetId) {
     for (const identity of gone) {
       if (/^\d{3,}$/.test(String(identity.id))) fs.rmSync(path.join(exportsDir, name, "faces", identity.id), { recursive: true, force: true });
     }
+    for (const derived of DERIVED_PRIVATE) fs.rmSync(path.join(exportsDir, name, derived), { recursive: true, force: true });
     dataset.identities = dataset.identities.filter((identity) => identity.faceSetId !== faceSetId);
     dataset.removedAfterExport = (dataset.removedAfterExport || 0) + gone.length;
     fs.writeFileSync(file, `${JSON.stringify(dataset, null, 1)}\n`, { mode: 0o600 });
@@ -102,4 +113,4 @@ function purgeFromExports(exportsDir, faceSetId) {
   return changed;
 }
 
-module.exports = { exportFaceSets, purgeFromExports };
+module.exports = { exportFaceSets, purgeFromExports, DERIVED_PRIVATE };
