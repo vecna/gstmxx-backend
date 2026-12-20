@@ -2400,21 +2400,49 @@
       },
       "FaceSetManifest": {
         "type": "object",
+        "description": "A volunteer set (no source, or source volunteer) needs consentVersion and consent. A film set (source film, from the browser extension) needs label and no consent fields.",
         "required": [
           "schemaVersion",
-          "consentVersion",
-          "consent",
           "frames"
         ],
         "properties": {
           "schemaVersion": {
             "const": "1"
           },
+          "source": {
+            "enum": [
+              "volunteer",
+              "film"
+            ],
+            "description": "Where the pictures come from. The default is volunteer."
+          },
+          "label": {
+            "type": "object",
+            "description": "Necessary for a film set. Stored in the private record, shown to the reviewer, deleted with the pictures.",
+            "required": [
+              "actor",
+              "title"
+            ],
+            "properties": {
+              "actor": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              }
+            }
+          },
           "consentVersion": {
-            "const": "faces-2026-12-v1"
+            "const": "faces-2026-12-v1",
+            "description": "Necessary for a volunteer set."
           },
           "consent": {
-            "const": true
+            "const": true,
+            "description": "Necessary for a volunteer set."
           },
           "app": {
             "type": "object",

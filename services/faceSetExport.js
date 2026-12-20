@@ -58,6 +58,8 @@ function exportFaceSets(deps) {
       id,
       faceSetId: record.id,
       linkedResultId: record.linkedResultId || null,
+      source: record.source || "volunteer",
+      label: record.label || null,
       frames: present.map((frame) => ({ file: `faces/${id}/${frame.file}`, yaw: frame.yaw, pitch: frame.pitch, roll: frame.roll, anchor: frame.anchor }))
     });
     frames += present.length;
@@ -68,7 +70,7 @@ function exportFaceSets(deps) {
     synthetic: false,
     exportedAt: new Date(deps.now || Date.now()).toISOString(),
     source: "gstmxx-backend face sets",
-    description: "Faces of volunteers who gave consent for the research on false positives. Private: do not publish and do not commit. Each identity has one frontal picture (anchor) and up to eight other head poses, with the measured angles.",
+    description: "Faces for the research on false positives: volunteers who gave consent (source volunteer) and actors in films (source film, with a label). Private: do not publish and do not commit. Each identity has one frontal picture (anchor) and up to eight other head poses, with the measured angles. Two face sets with the same actor in the label are one person: join them before an analysis.",
     identities
   };
   fs.writeFileSync(path.join(folder, "dataset.json"), `${JSON.stringify(dataset, null, 1)}\n`, { mode: 0o600 });

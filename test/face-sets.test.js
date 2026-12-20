@@ -112,7 +112,9 @@ test("the manifest keeps only the fields of the allow-list", () => {
     { file: "frame-00.jpg", yaw: 0.4, pitch: -1, anchor: true, descriptor: [1, 2, 3], note: "me" },
     { file: "frame-01.jpg", yaw: 30, pitch: 5, roll: 2 }
   ] }));
-  assert.deepEqual(Object.keys(out).sort(), ["app", "consentVersion", "frames", "linkedResultId", "method", "schemaVersion"]);
+  assert.deepEqual(Object.keys(out).sort(), ["app", "consentVersion", "frames", "label", "linkedResultId", "method", "schemaVersion", "source"]);
+  assert.equal(out.source, rules.SOURCE_VOLUNTEER);
+  assert.equal(out.label, null);
   assert.deepEqual(Object.keys(out.frames[0]).sort(), ["anchor", "file", "pitch", "roll", "yaw"]);
   assert.equal(out.app.name, rules.APP_NAME);
   assert.equal(out.linkedResultId, null);
@@ -446,4 +448,73 @@ test("research data is public only when the set says it is synthetic", async () 
   // A set that stops being synthetic stops being public.
   fs.writeFileSync(path.join(researchDir, "false-positives", "v0.1", "dataset.json"), JSON.stringify({ synthetic: false, changed: true }));
   assert.equal((await get("v0.1/faces/001/front.jpg")).status, 404);
+});
+
+// ---------------------------------------------------------------------------
+// Face sets from a film (the Ghostmaxxing research browser extension)
+// ---------------------------------------------------------------------------
+
+/** The manifest that the extension sends: no consent fields, a label. */
+function filmManifest(count = 3, extra = {}) {
+  const { consentVersion, consent, method, ...rest } = manifest(count);
+  return { ...rest, source: "film", app: { name: "x", version: "0.1.0" }, label: { actor: "Ada  Lovelace\n", title: " The Engine " }, ...extra };
+}
+
+test("a face set from a film needs a label and no consent text", () => {
+  const out = rules.normalizeManifest(filmManifest(2, { fuzzerResultId: "0b0e3c0a-6f0e-4d2e-9d7c-0d6a1f2b3c4d", note: "x" }));
+  assert.equal(out.source, rules.SOURCE_FILM);
+  assert.equal(out.consentVersion, null);
+  assert.equal(out.app.name, rules.EXTENSION_APP_NAME);
+  assert.equal(out.app.version, "0.1.0");
+  assert.deepEqual(out.label, { actor: "Ada Lovelace", title: "The Engine" });
+  assert.equal(out.linkedResultId, null);
+  assert.equal("note" in out, false);
+
+  assert.throws(() => rules.normalizeManifest(filmManifest(1, { label: { actor: "Ada" } })), /label\.title is necessary/);
+  assert.throws(() => rules.normalizeManifest(filmManifest(1, { label: { actor: " \t ", title: "T" } })), /label\.actor is necessary/);
+  assert.throws(() => rules.normalizeManifest(filmManifest(1, { label: { actor: "a".repeat(rules.LABEL_MAX + 1), title: "T" } })), /80 characters at most/);
+  assert.throws(() => rules.normalizeManifest(filmManifest(1, { label: "Ada" })), /label\.actor is necessary/);
+  assert.throws(() => rules.normalizeManifest(manifest(1, { source: "television" })), /Unsupported source/);
+  // A volunteer set still needs the consent, with or without the source field.
+  assert.throws(() => rules.normalizeManifest(manifest(1, { source: "volunteer", consent: false })), /Explicit consent/);
+  assert.throws(() => rules.normalizeManifest({ ...filmManifest(1), source: undefined }), /consentVersion/);
+});
+
+test("a film face set goes through the same checks, and the reviewer and the export see its label", async () => {
+  plan = (buffers) => buffers.map((_, index) => (index === 1 ? 2 : 1));
+  const response = await send(filmManifest(3));
+  assert.equal(response.status, 201);
+  const body = await response.json();
+  assert.equal(body.accepted, 2);
+  assert.deepEqual(body.dropped, [{ file: "frame-01.jpg", reason: "more-than-one-face" }]);
+  const record = store.read(directory, body.faceSetId);
+  assert.equal(record.source, "film");
+  assert.equal(record.consentVersion, null);
+  assert.deepEqual(record.label, { actor: "Ada Lovelace", title: "The Engine" });
+
+  const admin = { headers: { Authorization: adminHeader } };
+  const pending = await (await fetch(`${base}/api/admin/face-sets/pending`, admin)).json();
+  const item = pending.pending.find((entry) => entry.id === body.faceSetId);
+  assert.equal(item.source, "film");
+  assert.deepEqual(item.label, { actor: "Ada Lovelace", title: "The Engine" });
+
+  // No route for the owner gives the label back.
+  const own = await (await fetch(`${base}/api/face-sets/${body.faceSetId}`, { headers: { "X-Delete-Token": body.deleteToken } })).json();
+  assert.equal(JSON.stringify(own).includes("Lovelace"), false);
+
+  const approved = await fetch(`${base}/api/admin/face-sets/${body.faceSetId}/approve`, { method: "POST", headers: { ...admin.headers, "Content-Type": "application/json" }, body: "{}" });
+  assert.equal(approved.status, 200);
+  const exported = exportFaceSets({ store, directory, dirs, name: "film-export" });
+  const dataset = JSON.parse(fs.readFileSync(path.join(exported.folder, "dataset.json"), "utf8"));
+  const identity = dataset.identities.find((entry) => entry.faceSetId === body.faceSetId);
+  assert.equal(identity.source, "film");
+  assert.deepEqual(identity.label, { actor: "Ada Lovelace", title: "The Engine" });
+  assert.ok(dataset.identities.filter((entry) => entry.faceSetId !== body.faceSetId).every((entry) => entry.source === "volunteer" && entry.label === null));
+
+  // The owner deletes: the label goes with the pictures.
+  const gone = await fetch(`${base}/api/face-sets/${body.faceSetId}`, { method: "DELETE", headers: { "X-Delete-Token": body.deleteToken } });
+  assert.equal(gone.status, 200);
+  assert.equal(JSON.stringify(store.read(directory, body.faceSetId)).includes("Lovelace"), false);
+  assert.equal(fs.readFileSync(path.join(exported.folder, "dataset.json"), "utf8").includes("Lovelace"), false);
+  plan = (buffers) => buffers.map(() => 1);
 });

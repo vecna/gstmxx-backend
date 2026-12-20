@@ -51,7 +51,7 @@ are removed with the pictures.
 | Route | Who | What |
 | --- | --- | --- |
 | `GET /api/face-sets/consent` | public | Consent text, version, limits, link to the research page. The Local Fuzzer shows this text. |
-| `POST /api/face-sets` | public, 5 per address per day | Multipart: field `manifest` (JSON), 1 to 9 files `frames` named `frame-00.jpg` … Returns `faceSetId`, `deleteToken`, `accepted`, `dropped`. |
+| `POST /api/face-sets` | public, 5 per address per day | Multipart: field `manifest` (JSON), 1 to 9 files `frames` named `frame-00.jpg` … Returns `faceSetId`, `deleteToken`, `accepted`, `dropped`. The Fuzzer sends a volunteer set, the browser extension sends a film set (see below). |
 | `GET /api/face-sets/:id` | owner (`X-Delete-Token`) | State of the submission. Never a picture. |
 | `DELETE /api/face-sets/:id` | owner (`X-Delete-Token`) | Removes the pictures. |
 | `GET /api/admin/face-sets/` | Basic Auth | Review page. |
@@ -84,6 +84,43 @@ person. With it, the research can connect a Ghostyle result with a face. The
 backend stores it only in the private record. A picture is a JPEG, 160 to
 1024 px on each side, 400 KB at most. A video with few poses is fine: one
 picture is a valid face set.
+
+## Face sets from a film
+
+The Ghostmaxxing research browser extension (`ghostmaxxing/extension/`) uses
+the same route. A person watches a film in the browser, selects up to 8
+pictures of one actor and sends them. The manifest of these face sets is
+different in three fields:
+
+```json
+{
+  "schemaVersion": "1",
+  "source": "film",
+  "app": { "name": "ghostmaxxing-research-extension", "version": "0.1.0" },
+  "label": { "actor": "Name of the actor", "title": "Title of the film" },
+  "frames": [{ "file": "frame-00.jpg", "yaw": 1.2, "pitch": -3.4, "roll": 0.5, "anchor": true }]
+}
+```
+
+- `source` is `"film"`. A manifest with no `source` is a volunteer set and
+  needs the consent fields, as before.
+- `label.actor` and `label.title` are necessary: 1 to 80 characters each.
+  The server removes control characters and double spaces.
+- There are no consent fields and no `fuzzerResultId`. The record has
+  `consentVersion: null`.
+
+All the other rules are the same: 9 pictures at most, the JPEG limits, the
+face check before a picture is saved, the review, the 30 days, the delete
+token. The label is deleted with the pictures.
+
+The review page shows the title and the actor. The export puts `source` and
+`label` in each identity of `dataset.json`. **Two face sets with the same
+actor are one person.** Join them, or keep one, before an analysis: if they
+stay two identities, the analysis counts a correct match as a false positive.
+The analysis in `ghostmaxxing` does not join them yet.
+
+The per-address limit of 5 face sets per day is low for a person who sends
+many actors. Raise `GSTMXX_FACE_SETS_RATE_MAX` for the time of the experiment.
 
 ## The face check (MediaPipe for Python)
 
