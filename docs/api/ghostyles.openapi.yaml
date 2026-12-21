@@ -3,7 +3,7 @@ info:
   title: Ghostmaxxing Ghostyle list API
   version: 1.0.0
   description: |
-    Read-only list of Ghostyles for the Ghostmaxxing tool (`/ghostmaxxing.html`).
+    Read-only list of Ghostyles for the Ghostmaxxing tool (`/ghostyle-showroom.html`).
 
     The tool first shows the Ghostyles bundled with the site (`/ghostyles.json`).
     It then asks this API for more, one page at a time, and appends them. If the
@@ -26,7 +26,7 @@ info:
     - `id` must match `^[a-z0-9][a-z0-9-]{0,63}$`.
 
     The origin of this API is set by the site (default: the site backend, or
-    `<meta name="ghostmaxxing-api">` in `ghostmaxxing.html`). It cannot be set
+    `<meta name="ghostmaxxing-api">` in `ghostyle-showroom.html`). It cannot be set
     from a link or a query parameter.
 
     **Cross-origin use.** When the site and the API are on different origins
@@ -138,7 +138,7 @@ paths:
       tags: [ghostyles]
       operationId: getGhostyle
       summary: Get one Ghostyle entry by id
-      description: Used when a share link (`/ghostmaxxing.html?ghostyle={id}`) names a Ghostyle that is not bundled with the site.
+      description: Used when a share link (`/ghostyle-showroom.html?ghostyle={id}`) names a Ghostyle that is not bundled with the site.
       parameters:
         - $ref: '#/components/parameters/GhostyleId'
       responses:
