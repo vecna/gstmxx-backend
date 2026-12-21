@@ -80,8 +80,7 @@ Back up, treated as **secrets** where noted:
     follower must re-follow.
   - `data/fedify-kv.json` — federation KV (inbox dedup, delivery queue).
   - `data/digests.json` — per-filter digest state.
-  - `data/ghostyles/catalog.json` and `data/ghostyles/modules/` — published
-    Ghostyle metadata and executable source modules.
+  - `data/ghostyles/` — the published Ghostyles, one JSON file for each.
 - **`storage/approved/`** and **`storage/thumbnails/`** — published media.
 
 - **`data/face-sets/`** — the ledger of the face sets given for research.
@@ -117,12 +116,40 @@ Do **not** back up:
 6. **CLIs.** `node manual-add-post.js`, `node manual-quote-picture.js` for
    scripted posting/quoting against `LAB_API_URL`.
 7. **Ghostyle list API.** `GET /api/ghostyles` provides stable, paginated
-   metadata; `GET /api/ghostyles/:id` provides one entry; and
-   `GET /api/ghostyles/:id/module.js` serves the module. To publish an entry,
-   add its metadata to `data/ghostyles/catalog.json` and its UTF-8 module to
-   `data/ghostyles/modules/<id>.js`. The catalog is a JSON array with IDs
-   matching `^[a-z0-9][a-z0-9-]{0,63}$`; module files must include a complete
-   `==Ghostyle==` / `==/Ghostyle==` header, avoid `import`, and stay within
-   512 KiB. The server supplies the module URL and SHA-256, and returns CORS
-   headers because modules may be read from a mirrored site. Only add reviewed
-   modules: the client executes them in the page with access to camera data.
+   entries; `GET /api/ghostyles/:id` provides one entry; and
+   `GET /api/ghostyles/:id/ghostyle.json` serves the file. To publish a
+   Ghostyle, check it in a ghostmaxxing checkout with
+   `npm run validate:ghostyle -- <file>`, then copy it to
+   `data/ghostyles/<id>.json`. The id matches
+   `^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$` and is unique: a second file with the
+   same id is not possible. Files stay within 256 KiB. The server returns
+   CORS headers because the files may be read from a mirrored site. A
+   Ghostyle is data: the client parses and checks it and runs no code from
+   it.
+
+## Upgrade to the JSON Ghostyles
+
+This version serves Ghostyles as JSON files and refuses Ghostyle source code.
+Do these steps on the backend host, with the same `LAB_DATA_DIR` as the
+service, before you start the new version:
+
+1. Delete the Ghostyles of the JavaScript format. The new list reads every
+   `.json` file in `data/ghostyles/` as a Ghostyle, so `catalog.json` stops
+   the list with an error:
+
+   ```sh
+   rm -r data/ghostyles/catalog.json data/ghostyles/modules
+   ```
+
+2. Find the fuzzer results of the legacy `2026-11-v1` package. They are
+   private and some of them contain Ghostyle source code:
+
+   ```sh
+   grep -l '"consentVersion": "2026-11-v1"' data/fuzzer-results/*.json
+   ```
+
+   Delete the files that the command lists. Do not delete the other files:
+   they are the Public Research.
+
+3. Publish the new Ghostyles as `data/ghostyles/<id>.json`, as in the
+   Ghostyle list API section above.

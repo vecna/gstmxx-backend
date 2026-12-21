@@ -41,7 +41,6 @@ const FACE_SETS_DIR = path.join(DATA_DIR, "face-sets");
 
 /** Published Ghostyle catalog and executable modules. */
 const GHOSTYLES_DIR = path.join(DATA_DIR, "ghostyles");
-const GHOSTYLES_MODULES_DIR = path.join(GHOSTYLES_DIR, "modules");
 
 /** Media root. @type {string} */
 const STORAGE_DIR = path.resolve(process.env.GSTMXX_STORAGE_DIR || path.join(ROOT, "storage"));
@@ -91,7 +90,6 @@ const RUNTIME_DIRS = Object.freeze([
   UPLOADS_DIR,
   FUZZER_RESULTS_DIR,
   GHOSTYLES_DIR,
-  GHOSTYLES_MODULES_DIR,
   FACE_SETS_DIR,
   STORAGE_INCOMING_DIR,
   STORAGE_APPROVED_DIR,
@@ -108,7 +106,6 @@ module.exports = {
   UPLOADS_DIR,
   FUZZER_RESULTS_DIR,
   GHOSTYLES_DIR,
-  GHOSTYLES_MODULES_DIR,
   FACE_SETS_DIR,
   STORAGE_FACE_SETS_DIR,
   STORAGE_FACE_SETS_INCOMING_DIR,

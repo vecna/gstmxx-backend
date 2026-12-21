@@ -169,10 +169,11 @@ client build is present.
 The public client uses `/research.html` and `/research-submission.html?id=<id>`.
 The backend stores the public experiment parameters and aggregate measurements
 in `data/fuzzer-results/`. It omits arbitrary labels, submitted prose,
-source modules, video, frames, descriptors, logs, and per-pose data. New
-public submissions have no owner credential. Older `2026-11-v1` submissions
-remain private and can still be deleted with their original receipt on
-`DELETE /api/fuzzer-results/:id`. Deploy the backend and the two client pages
+Ghostyle files, video, frames, descriptors, logs, and per-pose data. Public
+submissions have no owner credential. The backend refuses the older
+`2026-11-v1` package, which carried Ghostyle source code. Records stored
+with that package remain private and can still be deleted with their
+original receipt on `DELETE /api/fuzzer-results/:id`. Deploy the backend and the two client pages
 before releasing the updated Local Fuzzer interface.
 
 Maintainers record research use or add a public note from the backend host
@@ -221,45 +222,51 @@ formats and the backup notes.
 ## Public Ghostyle list API
 
 The read-only endpoints `GET /api/ghostyles`, `GET /api/ghostyles/:id`, and
-`GET /api/ghostyles/:id/module.js` implement the site's Ghostyle API. The list
-uses stable ID ordering and opaque cursors, supports limits from 1 to 50, and
-returns a SHA-256 checksum for each UTF-8 module. Responses include permissive
-CORS and a short public cache lifetime. A per-IP rate limit is configurable
-with `GSTMXX_GHOSTYLES_RATE_WINDOW_MS` and `GSTMXX_GHOSTYLES_RATE_MAX`.
+`GET /api/ghostyles/:id/ghostyle.json` implement the site's Ghostyle API. The
+list uses stable ID ordering and opaque cursors, and supports limits from 1 to
+50. Responses include permissive CORS and a short public cache lifetime. A
+per-IP rate limit is configurable with `GSTMXX_GHOSTYLES_RATE_WINDOW_MS` and
+`GSTMXX_GHOSTYLES_RATE_MAX`.
 
-Published content lives below `data/ghostyles/`:
+A Ghostyle is one JSON file: shapes on the points of the MediaPipe face mesh.
+The format is defined in the ghostmaxxing repository,
+`lab-js/ghostyle-format.mjs`, and described in the guide "Write a Ghostyle".
+The site parses and checks each file before it paints it. No code from this
+server runs in the page.
+
+Published Ghostyles live in `data/ghostyles/`, one file for each Ghostyle:
 
 ```text
 data/ghostyles/
-├── catalog.json
-└── modules/
-    └── cheek-chevrons.js
+├── cheek-chevrons.json
+└── fuzz-six-thin-lines-1090.json
 ```
 
-`catalog.json` is a JSON array of metadata records, for example:
+The file name is the id followed by `.json`. The list entries come from the
+files: `id`, `description`, `author`, `created`, and `escape_rate`,
+`threshold` and `tool` from `measured`. For example:
 
 ```json
-[
-  {
-    "id": "cheek-chevrons",
-    "name": "Cheek chevrons",
-    "author": "edne",
-    "version": "1.2.0",
-    "licence": "AGPL-3.0-or-later",
-    "release_date": "2026-11-02",
-    "description": "Two chevrons on each cheek.",
-    "measured": { "escape_rate": 0.92, "threshold": 0.6, "tool": "ghostyle-fuzz 1.1.0" }
-  }
-]
+{
+  "format": "ghostyle/1",
+  "id": "cheek-chevrons",
+  "mesh": "mediapipe-face-468",
+  "description": "Two chevrons on each cheek.",
+  "author": "edne",
+  "created": "2026-11-02",
+  "measured": { "escape_rate": 0.92, "threshold": 0.6, "tool": "ghostyle-fuzz 1.3.0" },
+  "shapes": [
+    {"points": [234, 93, [132, 4, -3], 50], "fill": "#00ff00"}
+  ]
+}
 ```
 
-The module filename is `<id>.js`; each source must be UTF-8, no larger than
-512 KiB, include a complete `==Ghostyle==` / `==/Ghostyle==` header, and not
-use `import` (modules run from a Blob URL). The API constructs each module URL
-and checksum from the file it serves. The catalog starts empty when no
-`catalog.json` exists. Treat module publication as trusted-code deployment:
-the browser executes these modules in the page where camera data is available.
-Include the entire `data/ghostyles/` directory in backups.
+Each file must be UTF-8 and no larger than 256 KiB. The server checks the
+fields of the list, the id and the size. It does not check the shapes: before
+you publish a file, check it in a ghostmaxxing checkout with
+`npm run validate:ghostyle -- <file>`. A file that does not agree with the
+format stops the list with an error. The list is empty when the directory has
+no `.json` file. Include the entire `data/ghostyles/` directory in backups.
 
 ## Admin interfaces
 

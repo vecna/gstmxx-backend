@@ -8,9 +8,9 @@ const research = require("../lib/fuzzer-research.js");
 
 const MAX_RECIPES = 50;
 const MAX_GHOSTYLES = 30;
-// 30 selected modules still fit under the route's 2 MB total JSON limit.
-const MAX_SOURCE_BYTES = 48 * 1024;
-const CONSENT_VERSION = "2026-11-v1";
+// The only accepted package. The legacy 2026-11-v1 package carried Ghostyle
+// source code and is refused; its stored records stay private and deletable.
+const CONSENT_VERSION = research.PUBLIC_CONSENT_VERSION;
 
 const finite = (value) => Number.isFinite(value) ? value : null;
 const integer = (value) => Number.isSafeInteger(value) ? value : null;
@@ -70,28 +70,21 @@ function normalizeRecipe(value) {
   };
 }
 
-function normalizeGhostyle(value, legacy) {
+function normalizeGhostyle(value) {
   const input = value && typeof value === "object" ? value : {};
-  const source = typeof input.source === "string" ? input.source : "";
-  if (legacy && (!source.includes("==Ghostyle==") || !source.includes("paintUV"))) {
-    throw new Error("selected Ghostyle source is not a Ghostyle module");
-  }
-  if (legacy && Buffer.byteLength(source) > MAX_SOURCE_BYTES) throw new Error("selected Ghostyle source is too large");
   return {
     recipeId: text(input.recipeId, 160),
     seed: integer(input.seed),
     scores: scoreSet(input.scores),
     coverage: finite(input.coverage),
-    palette: Array.isArray(input.palette) ? input.palette.slice(0, 32).map((colour) => text(colour, 32)) : [],
-    ...(legacy ? { source } : {})
+    palette: Array.isArray(input.palette) ? input.palette.slice(0, 32).map((colour) => text(colour, 32)) : []
   };
 }
 
 function normalizeSubmission(body) {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("JSON object required");
   if (body.schemaVersion !== "1") throw new Error("schemaVersion must be 1");
-  const legacy = body.consentVersion === CONSENT_VERSION;
-  if (!legacy && body.consentVersion !== research.PUBLIC_CONSENT_VERSION) throw new Error("Unsupported consentVersion");
+  if (body.consentVersion !== CONSENT_VERSION) throw new Error("Unsupported consentVersion");
   const recipes = Array.isArray(body.recipes) ? body.recipes : [];
   const ghostyles = Array.isArray(body.selectedGhostyles) ? body.selectedGhostyles : [];
   if (!recipes.length || recipes.length > MAX_RECIPES) throw new Error(`recipes must contain 1-${MAX_RECIPES} entries`);
@@ -134,9 +127,9 @@ function normalizeSubmission(body) {
       pruned: count(attempts.pruned)
     },
     recipes: recipes.map(normalizeRecipe),
-    selectedGhostyles: ghostyles.map((item) => normalizeGhostyle(item, legacy))
+    selectedGhostyles: ghostyles.map(normalizeGhostyle)
   };
-  return legacy ? normalized : research.publicPayload(normalized, body);
+  return research.publicPayload(normalized, body);
 }
 
 function cors(req, res, next) {
@@ -183,17 +176,8 @@ function createFuzzerResultsRouter(ctx) {
   router.post("/", limiter, (req, res) => {
     try {
       const payload = normalizeSubmission(req.body);
-      const publicSubmission = payload.consentVersion === research.PUBLIC_CONSENT_VERSION;
-      const record = ctx.store.create(ctx.directory, payload, { public: publicSubmission });
-      if (publicSubmission) {
-        return res.status(201).json({ ok: true, submissionId: record.id });
-      }
-      return res.status(201).json({
-        ok: true,
-        submissionId: record.id,
-        deleteToken: record.deleteToken,
-        message: "Anonymous beta results received."
-      });
+      const record = ctx.store.create(ctx.directory, payload, { public: true });
+      return res.status(201).json({ ok: true, submissionId: record.id });
     } catch (error) {
       return res.status(400).json({ ok: false, message: error.message });
     }

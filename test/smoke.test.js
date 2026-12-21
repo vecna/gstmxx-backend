@@ -60,7 +60,7 @@ test("API docs serve Swagger UI and the OpenAPI document", async () => {
   assert.match(docs, /\/api\/openapi\.json/);
 });
 
-test("anonymous fuzzer results can be submitted and deleted with their receipt", async () => {
+test("the legacy fuzzer package is refused, and a stored legacy record is still deleted with its receipt", async () => {
   const submission = {
     schemaVersion: "1",
     consentVersion: "2026-11-v1",
@@ -77,23 +77,25 @@ test("anonymous fuzzer results can be submitted and deleted with their receipt",
       trials: 2, complete: 2, pruned: 0,
       aggregate: { escapeRate: 0.5, lostRate: 0.25, descriptorEscape: 0.25 }, coverage: 0.1
     }],
-    selectedGhostyles: []
+    selectedGhostyles: [{ recipeId: "test-deadbeef", seed: 1, source: "/** ==Ghostyle== */ export function paintUV() {}" }]
   };
-  const created = await fetch(`${baseUrl}/api/fuzzer-results`, {
+  const refused = await fetch(`${baseUrl}/api/fuzzer-results`, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(submission)
   });
-  assert.equal(created.status, 201);
-  const receipt = await created.json();
-  assert.ok(receipt.submissionId);
-  assert.ok(receipt.deleteToken);
-  assert.equal((await fetch(`${baseUrl}/api/fuzzer-results/${receipt.submissionId}`)).status, 404);
-  assert.equal(fs.existsSync(`${testDataDirectory}/fuzzer-results/${receipt.submissionId}.json`), true);
+  assert.equal(refused.status, 400);
+  assert.match((await refused.json()).message, /consentVersion/);
 
-  const wrong = await fetch(`${baseUrl}/api/fuzzer-results/${receipt.submissionId}`, {
+  // A private record stored before the legacy package was refused.
+  const resultStore = require("../fuzzerResultStore.js");
+  const receipt = resultStore.create(`${testDataDirectory}/fuzzer-results`, submission, { public: false });
+  assert.ok(receipt.deleteToken);
+  assert.equal((await fetch(`${baseUrl}/api/fuzzer-results/${receipt.id}`)).status, 404);
+
+  const wrong = await fetch(`${baseUrl}/api/fuzzer-results/${receipt.id}`, {
     method: "DELETE", headers: { "X-Delete-Token": "wrong" }
   });
   assert.equal(wrong.status, 403);
-  const deleted = await fetch(`${baseUrl}/api/fuzzer-results/${receipt.submissionId}`, {
+  const deleted = await fetch(`${baseUrl}/api/fuzzer-results/${receipt.id}`, {
     method: "DELETE", headers: { "X-Delete-Token": receipt.deleteToken }
   });
   assert.equal(deleted.status, 200);
