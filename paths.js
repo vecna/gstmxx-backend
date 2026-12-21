@@ -39,8 +39,11 @@ const FUZZER_RESULTS_DIR = path.join(DATA_DIR, "fuzzer-results");
 /** Ledger of the face sets given for research, one JSON file per submission. */
 const FACE_SETS_DIR = path.join(DATA_DIR, "face-sets");
 
-/** Published Ghostyle catalog and executable modules. */
+/** Published Ghostyles: one `<id>.json` file each. */
 const GHOSTYLES_DIR = path.join(DATA_DIR, "ghostyles");
+
+/** Ghostyles sent from Ghostyle Showroom that wait for a review. */
+const GHOSTYLE_SUBMISSIONS_DIR = path.join(DATA_DIR, "ghostyle-submissions");
 
 /** Media root. @type {string} */
 const STORAGE_DIR = path.resolve(process.env.GSTMXX_STORAGE_DIR || path.join(ROOT, "storage"));
@@ -90,6 +93,7 @@ const RUNTIME_DIRS = Object.freeze([
   UPLOADS_DIR,
   FUZZER_RESULTS_DIR,
   GHOSTYLES_DIR,
+  GHOSTYLE_SUBMISSIONS_DIR,
   FACE_SETS_DIR,
   STORAGE_INCOMING_DIR,
   STORAGE_APPROVED_DIR,
@@ -106,6 +110,7 @@ module.exports = {
   UPLOADS_DIR,
   FUZZER_RESULTS_DIR,
   GHOSTYLES_DIR,
+  GHOSTYLE_SUBMISSIONS_DIR,
   FACE_SETS_DIR,
   STORAGE_FACE_SETS_DIR,
   STORAGE_FACE_SETS_INCOMING_DIR,

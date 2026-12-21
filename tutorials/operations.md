@@ -20,7 +20,10 @@ as plain Markdown.
 - **`LAB_DATA_DIR`** (default `./data`) — durable state (see backups).
 - **`GSTMXX_GHOSTYLES_RATE_WINDOW_MS`** (default `900000` = 15 min) and
   **`GSTMXX_GHOSTYLES_RATE_MAX`** (default `120`) — per-IP limit on the public
-  Ghostyle list, entry, and module endpoints.
+  Ghostyle list, entry, and file endpoints.
+- **`GSTMXX_GHOSTYLE_SUBMIT_RATE_WINDOW_MS`** (default `3600000` = 1 hour) and
+  **`GSTMXX_GHOSTYLE_SUBMIT_RATE_MAX`** (default `10`) — per-IP limit on
+  `POST /api/ghostyle-submissions`, the Ghostyles sent from Ghostyle Showroom.
 - **`GSTMXX_STORAGE_DIR`** (default `./storage`) — media.
 - **`LAB_CLIENT_INTERFACE_DIR`** / **`GSTMXX_CLIENT_INTERFACE_DIR`** — optional
   path to the built static client, served as a top-priority layer for
@@ -81,6 +84,8 @@ Back up, treated as **secrets** where noted:
   - `data/fedify-kv.json` — federation KV (inbox dedup, delivery queue).
   - `data/digests.json` — per-filter digest state.
   - `data/ghostyles/` — the published Ghostyles, one JSON file for each.
+  - `data/ghostyle-submissions/` — Ghostyles sent from Ghostyle Showroom that
+    wait for a review.
 - **`storage/approved/`** and **`storage/thumbnails/`** — published media.
 
 - **`data/face-sets/`** — the ledger of the face sets given for research.
@@ -126,6 +131,11 @@ Do **not** back up:
    CORS headers because the files may be read from a mirrored site. A
    Ghostyle is data: the client parses and checks it and runs no code from
    it.
+8. **Ghostyles from Ghostyle Showroom.** A person can send a Ghostyle that
+   they made from another one. Review them at `/api/admin/ghostyles/` with
+   the moderation login. **Accept and publish** writes
+   `data/ghostyles/<id>.json`; **Reject** removes the Ghostyle. Reject a
+   Ghostyle whose shapes draw a word, a symbol or an insult on the face.
 
 ## Upgrade to the JSON Ghostyles
 
@@ -153,3 +163,18 @@ service, before you start the new version:
 
 3. Publish the new Ghostyles as `data/ghostyles/<id>.json`, as in the
    Ghostyle list API section above.
+
+## Upgrade: Ghostyles without a description
+
+This version removes `description` from the Ghostyle format and requires
+`generator.tool`: the tool that made the Ghostyle. A published file with a
+`description`, or without `generator.tool`, stops the list with an error.
+Check each file in a ghostmaxxing checkout of the same version:
+
+```sh
+npm run validate:ghostyle -- /path/to/data/ghostyles/*.json
+```
+
+Remove `description` from each file that the command reports, add a
+`generator` such as `{ "tool": "ghostyle-fuzz" }` if the file has none, and
+check the files again.

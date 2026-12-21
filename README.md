@@ -65,6 +65,14 @@ npm start / npm run dev / npm run debug
     ├── routes/feeds.js -> services/xml.js
     ├── routes/latest.js -> services/news.js
     ├── routes/fuzzer-results.js -> fuzzerResultStore.js
+    ├── routes/ghostyles.js -> ghostyleStore.js
+    ├── routes/ghostyle-submissions.js
+    │   ├── ghostyleSubmissionStore.js
+    │   └── lib/ghostyle-format.mjs
+    ├── routes/admin-ghostyles.js
+    │   ├── admin/ghostyles.html
+    │   ├── ghostyleSubmissionStore.js
+    │   └── lib/ghostyle-format.mjs
     ├── services/cleanup.js -> services/media.js
     ├── services/likes.js
     ├── services/preview.js
@@ -242,18 +250,19 @@ data/ghostyles/
 └── fuzz-six-thin-lines-1090.json
 ```
 
-The file name is the id followed by `.json`. The list entries come from the
-files: `id`, `description`, `author`, `created`, and `escape_rate`,
-`threshold` and `tool` from `measured`. For example:
+The file name is the id followed by `.json`. A Ghostyle has no name and no
+free text description. The list entries come from the files: `id`,
+`generator` with its `tool`, `parent` and `method`, `author`, `created`, and
+`measured` with its `escape_rate`, `threshold` and `tool`. For example:
 
 ```json
 {
   "format": "ghostyle/1",
   "id": "cheek-chevrons",
   "mesh": "mediapipe-face-468",
-  "description": "Two chevrons on each cheek.",
   "author": "edne",
   "created": "2026-11-02",
+  "generator": { "tool": "ghostyle-editor", "method": "brush" },
   "measured": { "escape_rate": 0.92, "threshold": 0.6, "tool": "ghostyle-fuzz 1.3.0" },
   "shapes": [
     {"points": [234, 93, [132, 4, -3], 50], "fill": "#00ff00"}
@@ -267,6 +276,28 @@ you publish a file, check it in a ghostmaxxing checkout with
 `npm run validate:ghostyle -- <file>`. A file that does not agree with the
 format stops the list with an error. The list is empty when the directory has
 no `.json` file. Include the entire `data/ghostyles/` directory in backups.
+
+### Ghostyles sent from Ghostyle Showroom
+
+In Ghostyle Showroom a person can make a Ghostyle from another one (less paint,
+other colours) and send it with `POST /api/ghostyle-submissions`. The body is
+the Ghostyle file: no picture, no face data and no identifier of the person.
+The server checks it with `lib/ghostyle-format.mjs`, a copy of
+`lab-js/ghostyle-format.mjs` of the ghostmaxxing repository, and keeps it in
+`data/ghostyle-submissions/`. Nothing is public before a reviewer accepts it.
+
+Review the Ghostyles at `/api/admin/ghostyles/`, with the moderation login.
+The page draws each Ghostyle on the flat map of the face, if the site files
+are installed (`/data/face_canonical_uv.json`). **Accept and publish** writes
+`data/ghostyles/<id>.json`, and the list serves it at once. **Reject** removes
+the file. The server keeps at most 200 Ghostyles for a review. The per-IP
+limit is `GSTMXX_GHOSTYLE_SUBMIT_RATE_WINDOW_MS` (default one hour) and
+`GSTMXX_GHOSTYLE_SUBMIT_RATE_MAX` (default 10).
+
+When the format changes in the ghostmaxxing repository, copy
+`lab-js/ghostyle-format.mjs` to `lib/ghostyle-format.mjs` again. A test of the
+ghostmaxxing repository compares the two files when the repositories are
+side by side.
 
 ## Admin interfaces
 
@@ -329,7 +360,7 @@ when choosing the ActivityPub publisher.
 | Channel | Client | Publisher | RSS |
 | --- | --- | --- | --- |
 | `makeup` | Workshop Lab | `@video` | `/feed/video.xml` |
-| `ghostyles` | Ghostyle Player, including brush-only recordings | `@ghostyles` | `/feed/ghostyles.xml` |
+| `ghostyles` | Ghostyle Editor, including brush-only recordings | `@ghostyles` | `/feed/ghostyles.xml` |
 
 In the moderation UI, select **Makeup videos** or **Ghostyle videos**.
 API clients can use `GET /api/admin/pending?channel=makeup` or

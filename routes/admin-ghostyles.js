@@ -1,0 +1,113 @@
+"use strict";
+
+/**
+ * @module routes/admin-ghostyles
+ *
+ * Review of the Ghostyles sent from Ghostyle Showroom, behind the same HTTP
+ * Basic Auth as the rest of the moderation surface. Mounted on
+ * `/api/admin/ghostyles`.
+ *
+ *  - `GET  /`                        the review page (served HTML)
+ *  - `GET  /format.mjs`              the format module, for the preview on the page
+ *  - `GET  /pending`                 submissions that wait for a review, oldest first
+ *  - `GET  /:submissionId`           one submission with the text of its Ghostyle
+ *  - `POST /:submissionId/approve`   publish: write `data/ghostyles/<id>.json`
+ *  - `POST /:submissionId/reject`    remove the submission
+ *
+ * The reviewer checks what the server cannot: that the shapes do not draw a
+ * symbol, a word or an insult on the face.
+ */
+
+const fs = require("node:fs");
+const path = require("node:path");
+const express = require("express");
+const { basicAuth } = require("./admin.js");
+const submissions = require("../ghostyleSubmissionStore.js");
+const { loadFormat } = require("./ghostyle-submissions.js");
+
+const FORMAT_FILE = path.join(__dirname, "..", "lib", "ghostyle-format.mjs");
+
+/** The data of a submission that the list shows. */
+function summary(record) {
+  let ghostyle = null;
+  try {
+    ghostyle = JSON.parse(record.text);
+  } catch {
+    // The text was checked on arrival; a damaged file shows without details.
+  }
+  return {
+    submissionId: record.submissionId,
+    createdAt: record.createdAt,
+    ghostyleId: record.ghostyleId,
+    generator: ghostyle?.generator ?? null,
+    measured: ghostyle?.measured ?? null,
+    shapes: Array.isArray(ghostyle?.shapes) ? ghostyle.shapes.length : 0,
+    bytes: Buffer.byteLength(record.text, "utf8")
+  };
+}
+
+/**
+ * @param {Object} ctx
+ * @param {string} ctx.directory Submission directory.
+ * @param {string} ctx.ghostylesDirectory Published Ghostyles.
+ * @param {string} ctx.htmlPath Review page.
+ * @param {string} ctx.adminUser
+ * @param {string} ctx.adminPass
+ * @returns {import("express").Router}
+ */
+function createAdminGhostylesRouter(ctx) {
+  const router = express.Router();
+  router.use(basicAuth(ctx.adminUser, ctx.adminPass));
+  router.use(express.json({ limit: "16kb" }));
+
+  router.get("/", (_req, res) => res.sendFile(ctx.htmlPath));
+  router.get("/format.mjs", (_req, res) => res.type("text/javascript").sendFile(FORMAT_FILE));
+  router.get("/pending", (_req, res) => {
+    res.json({ ok: true, pending: submissions.list(ctx.directory).map(summary) });
+  });
+
+  router.get("/:submissionId", (req, res) => {
+    const record = submissions.read(ctx.directory, req.params.submissionId);
+    if (!record) return res.status(404).json({ ok: false, message: "Submission not found." });
+    return res.json({ ok: true, ...summary(record), text: record.text });
+  });
+
+  router.post("/:submissionId/approve", async (req, res, next) => {
+    try {
+      const record = submissions.read(ctx.directory, req.params.submissionId);
+      if (!record) return res.status(404).json({ ok: false, message: "Submission not found." });
+      const format = await loadFormat();
+      let ghostyle;
+      try {
+        ghostyle = format.parseGhostyle(record.text);
+      } catch (error) {
+        return res.status(422).json({ ok: false, message: `The Ghostyle is not valid: ${error.message}` });
+      }
+      fs.mkdirSync(ctx.ghostylesDirectory, { recursive: true });
+      const target = path.join(ctx.ghostylesDirectory, `${ghostyle.id}.json`);
+      try {
+        fs.writeFileSync(target, record.text, { flag: "wx" });
+      } catch (error) {
+        if (error.code === "EEXIST") {
+          return res.status(409).json({ ok: false, message: "A published Ghostyle has this id. Reject this submission." });
+        }
+        throw error;
+      }
+      submissions.remove(ctx.directory, record.submissionId);
+      return res.json({ ok: true, id: ghostyle.id, url: `/api/ghostyles/${ghostyle.id}/ghostyle.json` });
+    } catch (error) {
+      return next(error);
+    }
+  });
+
+  router.post("/:submissionId/reject", (req, res) => {
+    if (!submissions.remove(ctx.directory, req.params.submissionId)) {
+      return res.status(404).json({ ok: false, message: "Submission not found." });
+    }
+    return res.json({ ok: true });
+  });
+
+  return router;
+}
+
+module.exports = { createAdminGhostylesRouter };

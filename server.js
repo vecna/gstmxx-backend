@@ -67,6 +67,8 @@ const { createLatestRouter } = require("./routes/latest.js");
 const { createProfileRouter } = require("./routes/profile.js");
 const { createGalleryRouter } = require("./routes/gallery.js");
 const { createGhostylesRouter } = require("./routes/ghostyles.js");
+const { createGhostyleSubmissionsRouter } = require("./routes/ghostyle-submissions.js");
+const { createAdminGhostylesRouter } = require("./routes/admin-ghostyles.js");
 const { createProfileStore } = require("./profileStore.js");
 const originLib = require("./lib/origin.js");
 const news = require("./services/news.js");
@@ -1670,13 +1672,23 @@ function createApp() {
   app.use("/.well-known", fedifyBridge);
   app.use("/federation", fedifyBridge);
   // This route has its own 2 MB JSON parser; mount it before the global 128 KB
-  // parser because selected, privacy-scrubbed Ghostyle modules are source text.
+  // parser because a package of fuzzer results can be larger.
   app.use("/api/fuzzer-results", createFuzzerResultsRouter({
     store: fuzzerResultStore,
     directory: paths.FUZZER_RESULTS_DIR,
     rateLimit: {
       windowMs: parsePositiveInt(process.env.GSTMXX_FUZZER_RATE_WINDOW_MS, 24 * 60 * 60 * 1000),
       max: parsePositiveInt(process.env.GSTMXX_FUZZER_RATE_MAX, 40)
+    }
+  }));
+  // A Ghostyle can have 256 KiB, more than the global parser accepts: this
+  // route has its own parser, so it is mounted before the global one.
+  app.use("/api/ghostyle-submissions", createGhostyleSubmissionsRouter({
+    directory: paths.GHOSTYLE_SUBMISSIONS_DIR,
+    ghostylesDirectory: paths.GHOSTYLES_DIR,
+    rateLimit: {
+      windowMs: parsePositiveInt(process.env.GSTMXX_GHOSTYLE_SUBMIT_RATE_WINDOW_MS, 60 * 60 * 1000),
+      max: parsePositiveInt(process.env.GSTMXX_GHOSTYLE_SUBMIT_RATE_MAX, 10)
     }
   }));
   app.use(express.json({ limit: "128kb" }));
@@ -1737,6 +1749,14 @@ function createApp() {
     directory: paths.FACE_SETS_DIR,
     dirs: FACE_SET_DIRS,
     htmlPath: path.join(__dirname, "admin", "face-sets.html"),
+    adminUser: ADMIN_USER,
+    adminPass: ADMIN_PASS
+  }));
+
+  app.use("/api/admin/ghostyles", createAdminGhostylesRouter({
+    directory: paths.GHOSTYLE_SUBMISSIONS_DIR,
+    ghostylesDirectory: paths.GHOSTYLES_DIR,
+    htmlPath: path.join(__dirname, "admin", "ghostyles.html"),
     adminUser: ADMIN_USER,
     adminPass: ADMIN_PASS
   }));

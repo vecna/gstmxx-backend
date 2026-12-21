@@ -3,11 +3,12 @@
 /**
  * Published Ghostyles. Each Ghostyle is one JSON file, `<id>.json`, in the
  * Ghostyle directory (`data/ghostyles/`). The file holds the shapes and the
- * data that the list shows: id, description, author, creation date and
- * measurements. The format is defined in the ghostmaxxing repository,
- * `lab-js/ghostyle-format.mjs`; check a file there with
- * `npm run validate:ghostyle -- <file>` before you publish it. This store
- * checks the fields that the API serves and the size of the file.
+ * data that the list shows: id, the tool that made it (with its parent and
+ * method), author, creation date and measurements. The format is defined in
+ * the ghostmaxxing repository, `lab-js/ghostyle-format.mjs`, and
+ * `lib/ghostyle-format.mjs` is a copy of it. A Ghostyle sent from Ghostyle
+ * Showroom gets here when a reviewer accepts it (routes/admin-ghostyles.js).
+ * This store checks the fields that the API serves and the size of the file.
  */
 
 const fs = require("node:fs");
@@ -18,10 +19,11 @@ const FORMAT = "ghostyle/1";
 const MESH = "mediapipe-face-468";
 const MAX_GHOSTYLE_BYTES = 256 * 1024;
 const TEXT_LIMITS = Object.freeze({
-  description: 1000,
   author: 200,
   tool: 40
 });
+/** Same pattern as `GENERATOR_NAME_PATTERN` in lib/ghostyle-format.mjs. */
+const GENERATOR_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
 function catalogError(message) {
   return new Error(`Invalid Ghostyle catalog: ${message}`);
@@ -61,6 +63,24 @@ function normalizeMeasured(value, id) {
   return Object.keys(measured).length ? measured : undefined;
 }
 
+/** The tool that made the Ghostyle, and its parent and method if it has them. */
+function normalizeGenerator(value, id) {
+  if (!value || typeof value !== "object" || Array.isArray(value)
+      || typeof value.tool !== "string" || !GENERATOR_NAME_PATTERN.test(value.tool)) {
+    throw catalogError(`${id}: generator must be an object with the tool that made the Ghostyle`);
+  }
+  const generator = { tool: value.tool };
+  if (value.parent !== undefined) {
+    if (typeof value.parent !== "string" || !ID_PATTERN.test(value.parent)) throw catalogError(`${id}: generator.parent must be a Ghostyle id`);
+    generator.parent = value.parent;
+  }
+  if (value.method !== undefined) {
+    if (typeof value.method !== "string" || !GENERATOR_NAME_PATTERN.test(value.method)) throw catalogError(`${id}: generator.method is not valid`);
+    generator.method = value.method;
+  }
+  return generator;
+}
+
 /** Reads the text of one Ghostyle file, or null when there is no file. */
 function readGhostyle(directory, id) {
   if (!ID_PATTERN.test(id)) return null;
@@ -97,8 +117,7 @@ function normalizeGhostyle(id, text) {
   if (value.mesh !== MESH) throw catalogError(`${id}: mesh must be ${MESH}`);
   if (value.id !== id) throw catalogError(`${id}.json has the id ${JSON.stringify(value.id)}; the file name must be the id`);
   if (!Array.isArray(value.shapes) || !value.shapes.length) throw catalogError(`${id}: shapes must be a non-empty list`);
-  const record = { id, description: textField(value.description, "description", TEXT_LIMITS.description, id) };
-  if (record.description === undefined) throw catalogError(`${id}: description is required`);
+  const record = { id, generator: normalizeGenerator(value.generator, id) };
   const author = textField(value.author, "author", TEXT_LIMITS.author, id);
   if (author !== undefined) record.author = author;
   if (value.created !== undefined) {

@@ -809,6 +809,69 @@
         }
       }
     },
+    "/api/admin/ghostyles/": {
+      "get": {
+        "tags": ["Admin"],
+        "summary": "Review page for the Ghostyles sent from Ghostyle Showroom",
+        "security": [{ "adminBasic": [] }],
+        "responses": { "200": { "description": "HTML page." }, "401": { "description": "Authentication required." } }
+      }
+    },
+    "/api/admin/ghostyles/format.mjs": {
+      "get": {
+        "tags": ["Admin"],
+        "summary": "The Ghostyle format module, for the preview on the review page",
+        "security": [{ "adminBasic": [] }],
+        "responses": { "200": { "description": "JavaScript module." }, "401": { "description": "Authentication required." } }
+      }
+    },
+    "/api/admin/ghostyles/pending": {
+      "get": {
+        "tags": ["Admin"],
+        "summary": "Ghostyles that wait for a review, oldest first",
+        "security": [{ "adminBasic": [] }],
+        "responses": {
+          "200": {
+            "description": "Pending Ghostyles: submission id, time, Ghostyle id, generator, measured, number of shapes and size.",
+            "content": { "application/json": { "schema": { "type": "object", "properties": { "ok": { "const": true }, "pending": { "type": "array", "items": { "type": "object" } } } } } }
+          },
+          "401": { "description": "Authentication required." }
+        }
+      }
+    },
+    "/api/admin/ghostyles/{submissionId}": {
+      "get": {
+        "tags": ["Admin"],
+        "summary": "One pending Ghostyle with its JSON text",
+        "security": [{ "adminBasic": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/GhostyleSubmissionId" }],
+        "responses": { "200": { "description": "The summary and the text of the Ghostyle." }, "401": { "description": "Authentication required." }, "404": { "description": "Submission not found." } }
+      }
+    },
+    "/api/admin/ghostyles/{submissionId}/approve": {
+      "post": {
+        "tags": ["Admin"],
+        "summary": "Accept a Ghostyle: write data/ghostyles/<id>.json, so the list serves it",
+        "security": [{ "adminBasic": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/GhostyleSubmissionId" }],
+        "responses": {
+          "200": { "description": "Published. The answer has the id and the URL of the file." },
+          "401": { "description": "Authentication required." },
+          "404": { "description": "Submission not found." },
+          "409": { "description": "A published Ghostyle has this id. Nothing changed." },
+          "422": { "description": "The stored Ghostyle no longer has the format. Nothing changed." }
+        }
+      }
+    },
+    "/api/admin/ghostyles/{submissionId}/reject": {
+      "post": {
+        "tags": ["Admin"],
+        "summary": "Reject a Ghostyle and remove it",
+        "security": [{ "adminBasic": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/GhostyleSubmissionId" }],
+        "responses": { "200": { "description": "Removed." }, "401": { "description": "Authentication required." }, "404": { "description": "Submission not found." } }
+      }
+    },
     "/api/gallery": {
       "get": {
         "tags": ["Posts"],
@@ -920,7 +983,7 @@
             },
             "content": {
               "application/json": {
-                "schema": { "type": "object", "required": ["format", "id", "mesh", "description", "shapes"], "properties": { "format": { "const": "ghostyle/1" }, "id": { "type": "string" }, "mesh": { "const": "mediapipe-face-468" }, "description": { "type": "string" }, "shapes": { "type": "array", "minItems": 1 } } }
+                "schema": { "type": "object", "required": ["format", "id", "mesh", "generator", "shapes"], "properties": { "format": { "const": "ghostyle/1" }, "id": { "type": "string" }, "mesh": { "const": "mediapipe-face-468" }, "generator": { "$ref": "#/components/schemas/GhostyleGenerator" }, "shapes": { "type": "array", "minItems": 1 } } }
               }
             }
           },
@@ -928,6 +991,37 @@
           "429": { "$ref": "#/components/responses/GhostyleRateLimited" },
           "500": { "$ref": "#/components/responses/GhostyleServerError" },
           "503": { "$ref": "#/components/responses/GhostyleUnavailable" }
+        }
+      }
+    },
+    "/api/ghostyle-submissions": {
+      "options": {
+        "tags": ["Ghostyles"],
+        "summary": "Preflight for sending a Ghostyle",
+        "responses": { "204": { "description": "Preflight accepted." } }
+      },
+      "post": {
+        "tags": ["Ghostyles"],
+        "summary": "Send a Ghostyle for a review",
+        "description": "Ghostyle Showroom sends a Ghostyle that the person made from another one. The body is the Ghostyle itself. The server checks it with lib/ghostyle-format.mjs, a copy of lab-js/ghostyle-format.mjs of the ghostmaxxing repository, and keeps it until a reviewer accepts or rejects it. The request has no picture and no face data. Nothing is public before a reviewer accepts it.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "type": "object", "required": ["format", "id", "mesh", "generator", "shapes"], "properties": { "format": { "const": "ghostyle/1" }, "id": { "type": "string" }, "mesh": { "const": "mediapipe-face-468" }, "generator": { "$ref": "#/components/schemas/GhostyleGenerator" }, "measured": { "type": "object" }, "shapes": { "type": "array", "minItems": 1 } } }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Kept for a review.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GhostyleSubmissionReceipt" } } }
+          },
+          "400": { "description": "Not JSON (invalid_json), or not the Ghostyle format (invalid_ghostyle, with the first ten problems in errors)." },
+          "409": { "description": "A published Ghostyle has this id (id_in_use)." },
+          "413": { "description": "The body is larger than a Ghostyle file can be (too_large)." },
+          "429": { "description": "Too many Ghostyles from this address (rate_limited)." },
+          "503": { "description": "Too many Ghostyles wait for a review (queue_full)." }
         }
       }
     },
@@ -1501,6 +1595,12 @@
         "in": "path",
         "required": true,
         "schema": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$" }
+      },
+      "GhostyleSubmissionId": {
+        "name": "submissionId",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "pattern": "^[a-f0-9]{24}$" }
       }
     },
     "responses": {
@@ -1688,13 +1788,32 @@
           "tool": { "type": "string", "maxLength": 40 }
         }
       },
+      "GhostyleGenerator": {
+        "type": "object",
+        "required": ["tool"],
+        "description": "Where the Ghostyle comes from. The file can have more fields, such as the settings of the tool; the list serves these three.",
+        "properties": {
+          "tool": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,39}$", "description": "The tool that made the Ghostyle, such as ghostyle-fuzz, ghostyle-editor, ghostyle-transfer or ghostyle-showroom." },
+          "parent": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$", "description": "The Ghostyle that this one was made from." },
+          "method": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,39}$", "description": "How it was made from the parent, such as less-paint, colours or brush." }
+        }
+      },
+      "GhostyleSubmissionReceipt": {
+        "type": "object",
+        "required": ["ok", "submissionId", "status"],
+        "properties": {
+          "ok": { "const": true },
+          "submissionId": { "type": "string", "pattern": "^[a-f0-9]{24}$" },
+          "status": { "const": "pending" }
+        }
+      },
       "GhostyleEntry": {
         "type": "object",
-        "required": ["id", "url", "description"],
+        "required": ["id", "url", "generator"],
         "properties": {
           "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$" },
           "url": { "type": "string", "format": "uri-reference", "description": "Location of the Ghostyle JSON file." },
-          "description": { "type": "string", "maxLength": 1000 },
+          "generator": { "$ref": "#/components/schemas/GhostyleGenerator" },
           "author": { "type": "string", "maxLength": 200 },
           "created": { "type": "string", "format": "date" },
           "measured": { "$ref": "#/components/schemas/GhostyleMeasurement" }

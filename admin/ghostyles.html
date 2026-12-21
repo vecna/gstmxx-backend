@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Ghostmaxxing Ghostyles</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #101114;
+      color: #f2f3f5;
+    }
+    body { margin: 0; padding: 24px; background: #101114; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
+    h1 { font-size: 22px; margin: 0; }
+    h2 { font-size: 16px; margin: 0; word-break: break-all; }
+    a { color: #9ec1ff; }
+    .toolbar { display: flex; gap: 12px; align-items: center; }
+    button {
+      min-height: 36px; border: 1px solid #3a3e47; border-radius: 6px;
+      background: #191b20; color: #f2f3f5; padding: 0 12px; font: inherit; cursor: pointer;
+    }
+    button:disabled { cursor: wait; opacity: 0.55; }
+    #rule, #status { color: #aeb4c0; margin-bottom: 14px; line-height: 1.45; max-width: 70ch; }
+    #status { min-height: 20px; }
+    article {
+      display: grid; grid-template-columns: minmax(0, 320px) minmax(0, 1fr); gap: 14px;
+      border: 1px solid #30343c; border-radius: 8px; background: #17191f; padding: 12px; margin-bottom: 14px;
+    }
+    @media (max-width: 640px) { article { grid-template-columns: 1fr; } }
+    canvas { width: 100%; height: auto; border-radius: 6px; background: #fff3d6; }
+    .meta { color: #aeb4c0; font-size: 13px; line-height: 1.45; margin: 6px 0 12px; word-break: break-word; }
+    pre { max-height: 220px; overflow: auto; font-size: 12px; background: #0b0c0f; padding: 8px; border-radius: 6px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .approve { border-color: #2f7d46; background: #174927; }
+    .reject { border-color: #8b3434; background: #4f1d1d; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Ghostyles from Ghostyle Showroom</h1>
+    <div class="toolbar">
+      <a href="/api/admin/">Uploads</a>
+      <a href="/api/admin/face-sets/">Face sets</a>
+      <button id="refresh" type="button">Refresh</button>
+    </div>
+  </header>
+  <p id="rule">
+    Accept a Ghostyle when its shapes are a makeup pattern. Reject it when the shapes draw a word, a symbol or an insult on the face.
+    The preview shows the pattern on the flat map of the face: the forehead is at the top, and the grey areas are the eyes.
+    An accepted Ghostyle is public in the list at once.
+  </p>
+  <div id="status">Loading…</div>
+  <main id="items" aria-live="polite"></main>
+
+  <script type="module">
+    const BASE = '/api/admin/ghostyles';
+    const itemsEl = document.getElementById('items');
+    const statusEl = document.getElementById('status');
+    const refreshEl = document.getElementById('refresh');
+    const format = await import(BASE + '/format.mjs');
+    // The UV map comes from the site files. Without them, the page shows the JSON only.
+    let uv = null;
+    try {
+      const response = await fetch('/data/face_canonical_uv.json');
+      if (response.ok) uv = (await response.json()).uv;
+    } catch { /* No site files on this server. */ }
+
+    const RIGHT_EYE = [33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246];
+    const LEFT_EYE = [263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466];
+
+    function text(tag, value, className) {
+      const element = document.createElement(tag);
+      element.textContent = value;
+      if (className) element.className = className;
+      return element;
+    }
+
+    /** Paints the Ghostyle on the UV map, turned so that the forehead is at the top. */
+    function preview(ghostyle) {
+      const size = 512;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      ctx.translate(0, size);
+      ctx.scale(1, -1);
+      ctx.fillStyle = '#d8c9a8';
+      for (const loop of [RIGHT_EYE, LEFT_EYE]) {
+        ctx.beginPath();
+        loop.forEach((index, n) => ctx[n ? 'lineTo' : 'moveTo'](uv[index][0] * size, uv[index][1] * size));
+        ctx.fill();
+      }
+      ctx.fillStyle = '#b9a98a';
+      for (let index = 0; index < 468; index += 1) ctx.fillRect(uv[index][0] * size - 1, uv[index][1] * size - 1, 2, 2);
+      format.paintGhostyle(ctx, ghostyle, uv, size);
+      return canvas;
+    }
+
+    async function act(item, action, buttons) {
+      buttons.forEach((button) => { button.disabled = true; });
+      try {
+        const response = await fetch(`${BASE}/${item.submissionId}/${action}`, { method: 'POST' });
+        const result = await response.json();
+        if (!response.ok || !result.ok) throw new Error(result.message || 'HTTP ' + response.status);
+        statusEl.textContent = action === 'approve' ? `Published: ${result.id}` : `Rejected: ${item.ghostyleId}`;
+        await load();
+      } catch (error) {
+        statusEl.textContent = error.message;
+        buttons.forEach((button) => { button.disabled = false; });
+      }
+    }
+
+    async function render(item) {
+      const article = document.createElement('article');
+      const response = await fetch(`${BASE}/${item.submissionId}`);
+      const full = await response.json();
+      let ghostyle = null;
+      try { ghostyle = format.parseGhostyle(full.text); } catch (error) { article.append(text('p', error.message, 'meta')); }
+      article.append(ghostyle && uv ? preview(ghostyle) : text('p', uv ? 'No preview.' : 'No preview: the site files are not on this server.', 'meta'));
+      const body = document.createElement('div');
+      body.append(text('h2', item.ghostyleId));
+      const generator = item.generator || {};
+      const facts = [
+        `Received ${new Date(item.createdAt).toLocaleString()}`,
+        `Made with ${generator.tool || '?'}${generator.method ? ', ' + generator.method : ''}${generator.parent ? ', from ' + generator.parent : ''}`,
+        `${item.shapes} shapes, ${item.bytes} bytes`,
+      ];
+      if (item.measured && Number.isFinite(item.measured.escape_rate)) {
+        facts.push(`Measured by ${item.measured.tool || '?'}: not matched in ${Math.round(item.measured.escape_rate * 100)}% of the images`);
+      }
+      body.append(text('p', facts.join(' · '), 'meta'));
+      const details = document.createElement('details');
+      details.append(text('summary', 'JSON'), text('pre', full.text || ''));
+      const actions = document.createElement('div');
+      actions.className = 'actions';
+      const approve = text('button', 'Accept and publish', 'approve');
+      const reject = text('button', 'Reject', 'reject');
+      approve.type = reject.type = 'button';
+      approve.addEventListener('click', () => act(item, 'approve', [approve, reject]));
+      reject.addEventListener('click', () => act(item, 'reject', [approve, reject]));
+      actions.append(approve, reject);
+      body.append(details, actions);
+      article.append(body);
+      return article;
+    }
+
+    async function load() {
+      refreshEl.disabled = true;
+      try {
+        const response = await fetch(BASE + '/pending');
+        const result = await response.json();
+        if (!response.ok || !result.ok) throw new Error(result.message || 'HTTP ' + response.status);
+        const articles = await Promise.all(result.pending.map(render));
+        itemsEl.replaceChildren(...articles);
+        if (!statusEl.textContent || statusEl.textContent === 'Loading…') {
+          statusEl.textContent = result.pending.length ? `${result.pending.length} Ghostyles wait for a review.` : 'No Ghostyle waits for a review.';
+        }
+      } catch (error) {
+        statusEl.textContent = error.message;
+      } finally {
+        refreshEl.disabled = false;
+      }
+    }
+
+    refreshEl.addEventListener('click', () => { statusEl.textContent = ''; void load(); });
+    void load();
+  </script>
+</body>
+</html>

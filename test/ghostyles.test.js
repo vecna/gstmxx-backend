@@ -14,7 +14,7 @@ function ghostyle(id, extra = {}) {
     format: "ghostyle/1",
     id,
     mesh: "mediapipe-face-468",
-    description: `Ghostyle ${id}`,
+    generator: { tool: "ghostyle-editor" },
     ...extra,
     shapes: [{ points: [2, 8, 10], fill: "#00ff00" }]
   };
@@ -69,7 +69,7 @@ test("list pages are stable and bounded, and read their entries from the Ghostyl
   assert.deepEqual(firstPage.items.map((entry) => entry.id), ["alpha", "beta"]);
   assert.deepEqual(firstPage.items[0], {
     id: "alpha",
-    description: "Ghostyle alpha",
+    generator: { tool: "ghostyle-fuzz" },
     author: "editor",
     created: "2026-12-01",
     measured: { escape_rate: 0.8, threshold: 0.6, tool: "ghostyle-fuzz 1.3.0" },
@@ -79,7 +79,7 @@ test("list pages are stable and bounded, and read their entries from the Ghostyl
 
   const last = await fetch(`${url}?limit=2&cursor=${encodeURIComponent(firstPage.next_cursor)}`);
   assert.deepEqual(await last.json(), {
-    items: [{ id: "zeta", description: "Ghostyle zeta", url: "/api/ghostyles/zeta/ghostyle.json" }],
+    items: [{ id: "zeta", generator: { tool: "ghostyle-editor" }, url: "/api/ghostyles/zeta/ghostyle.json" }],
     next_cursor: null
   });
 });
@@ -123,7 +123,7 @@ test("invalid pagination fails explicitly", async (t) => {
 });
 
 test("an oversized Ghostyle file makes the list unavailable", async (t) => {
-  const large = JSON.stringify(ghostyle("large", { description: "x".repeat(256 * 1024) }));
+  const large = JSON.stringify(ghostyle("large", { author: "x".repeat(256 * 1024) }));
   const url = await fixture(t, { "large.json": large });
   for (const route of [url, `${url}/large`, `${url}/large/ghostyle.json`]) {
     const response = await fetch(route);
@@ -140,7 +140,9 @@ test("a Ghostyle file that does not agree with the format is a server error", as
     "a file name that is not an id": { "Bad_Name.json": ghostyle("bad-name") },
     "another format": { "old.json": { ...ghostyle("old"), format: "ghostyle/0" } },
     "no shapes": { "empty.json": { ...ghostyle("empty"), shapes: [] } },
-    "no description": { "quiet.json": { ...ghostyle("quiet"), description: " " } },
+    "no generator": { "quiet.json": { ...ghostyle("quiet"), generator: undefined } },
+    "a generator without its tool": { "anon.json": ghostyle("anon", { generator: { parent: "alpha" } }) },
+    "a parent that is not an id": { "child.json": ghostyle("child", { generator: { tool: "ghostyle-showroom", parent: "Not An Id" } }) },
     "an escape rate above 1": { "proud.json": ghostyle("proud", { measured: { escape_rate: 2 } }) }
   };
   const original = console.error;
