@@ -95,6 +95,7 @@
       const meta = document.createElement('div');
       meta.className = 'meta';
       meta.textContent = [
+        item.label ? `Film: ${item.label.title} | Actor: ${item.label.actor}` : 'Volunteer',
         `Received: ${item.createdAt}`,
         `Deleted if not accepted before: ${item.expiresAt}`,
         `App: ${item.appVersion || 'unknown'}`,

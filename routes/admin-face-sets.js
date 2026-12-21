@@ -49,6 +49,8 @@ function createAdminFaceSetsRouter(ctx) {
       id: record.id,
       createdAt: record.createdAt,
       expiresAt: new Date(Date.parse(record.createdAt) + rules.PENDING_DAYS * 24 * 60 * 60 * 1000).toISOString(),
+      source: record.source || "volunteer",
+      label: record.label || null,
       appVersion: record.app && record.app.version,
       linkedResultId: record.linkedResultId,
       droppedFrames: record.droppedFrames,

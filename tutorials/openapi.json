@@ -117,13 +117,13 @@
       "post": {
         "tags": ["Fuzzer beta"],
         "summary": "Store a consented Local Fuzzer result",
-        "description": "The public package uses consent version 2026-11-v2. Legacy 2026-11-v1 packages retain private visibility.",
+        "description": "The package uses consent version 2026-11-v2. The backend no longer accepts the legacy 2026-11-v1 package, which carried Ghostyle source code.",
         "requestBody": {
           "required": true,
-          "content": { "application/json": { "schema": { "oneOf": [{ "$ref": "#/components/schemas/PublicFuzzerSubmission" }, { "$ref": "#/components/schemas/FuzzerSubmission" }] } } }
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PublicFuzzerSubmission" } } }
         },
         "responses": {
-          "201": { "description": "Stored. Public submissions return an ID with no credential. Legacy submissions return their private receipt.", "content": { "application/json": { "schema": { "oneOf": [{ "$ref": "#/components/schemas/PublicFuzzerReceipt" }, { "$ref": "#/components/schemas/FuzzerReceipt" }] } } } },
+          "201": { "description": "Stored. The answer has the public submission ID and no credential.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PublicFuzzerReceipt" } } } },
           "400": { "description": "Invalid package or unsupported consent version." },
           "429": { "description": "Submission rate limit exceeded." }
         }
@@ -905,21 +905,22 @@
         }
       }
     },
-    "/api/ghostyles/{id}/module.js": {
+    "/api/ghostyles/{id}/ghostyle.json": {
       "get": {
         "tags": ["Ghostyles"],
-        "summary": "Get the JavaScript module for one Ghostyle",
+        "summary": "Get the JSON file of one Ghostyle",
+        "description": "The Ghostyle format is defined in the ghostmaxxing repository, lab-js/ghostyle-format.mjs. The client checks the file before it paints it.",
         "parameters": [{ "$ref": "#/components/parameters/GhostyleId" }],
         "responses": {
           "200": {
-            "description": "UTF-8 ES module source, at most 512 KiB.",
+            "description": "UTF-8 Ghostyle JSON file, at most 256 KiB.",
             "headers": {
               "Access-Control-Allow-Origin": { "schema": { "type": "string", "const": "*" } },
               "Cache-Control": { "schema": { "type": "string" } }
             },
             "content": {
-              "text/javascript": {
-                "schema": { "type": "string", "maxLength": 524288 }
+              "application/json": {
+                "schema": { "type": "object", "required": ["format", "id", "mesh", "description", "shapes"], "properties": { "format": { "const": "ghostyle/1" }, "id": { "type": "string" }, "mesh": { "const": "mediapipe-face-468" }, "description": { "type": "string" }, "shapes": { "type": "array", "minItems": 1 } } }
               }
             }
           },
@@ -1499,7 +1500,7 @@
         "name": "id",
         "in": "path",
         "required": true,
-        "schema": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" }
+        "schema": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$" }
       }
     },
     "responses": {
@@ -1689,17 +1690,13 @@
       },
       "GhostyleEntry": {
         "type": "object",
-        "required": ["id", "url"],
+        "required": ["id", "url", "description"],
         "properties": {
-          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
-          "name": { "type": "string", "maxLength": 80 },
-          "url": { "type": "string", "format": "uri-reference" },
-          "author": { "type": "string", "maxLength": 80 },
-          "version": { "type": "string", "maxLength": 24 },
-          "licence": { "type": "string", "maxLength": 40 },
-          "release_date": { "type": "string", "format": "date" },
-          "description": { "type": "string", "maxLength": 400 },
-          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$" },
+          "url": { "type": "string", "format": "uri-reference", "description": "Location of the Ghostyle JSON file." },
+          "description": { "type": "string", "maxLength": 1000 },
+          "author": { "type": "string", "maxLength": 200 },
+          "created": { "type": "string", "format": "date" },
           "measured": { "$ref": "#/components/schemas/GhostyleMeasurement" }
         }
       },
@@ -2311,36 +2308,6 @@
           }
         }
       },
-      "FuzzerSubmission": {
-        "type": "object",
-        "required": ["schemaVersion", "consentVersion", "app", "runtime", "preset", "atlas", "attempts", "recipes", "selectedGhostyles"],
-        "properties": {
-          "schemaVersion": { "type": "string", "const": "1" },
-          "consentVersion": { "type": "string", "const": "2026-11-v1" },
-          "app": { "type": "object", "properties": { "name": { "const": "ghostmaxxing-localfuzzer" }, "version": { "type": "string" } }, "additionalProperties": false },
-          "runtime": { "type": "object", "properties": { "platform": { "type": "string" }, "arch": { "type": "string" }, "node": { "type": "string" }, "backend": { "type": "string" } }, "additionalProperties": false },
-          "subjectCode": { "type": "string", "maxLength": 32, "description": "Optional participant-chosen code; an initial is sufficient." },
-          "feedback": { "type": "string", "maxLength": 4000 },
-          "preset": { "type": "string" },
-          "durationSeconds": { "type": ["number", "null"], "minimum": 0 },
-          "atlas": { "type": "object", "additionalProperties": true },
-          "attempts": { "type": "object", "properties": { "total": { "type": ["integer", "null"] }, "complete": { "type": ["integer", "null"] }, "pruned": { "type": ["integer", "null"] } }, "additionalProperties": false },
-          "recipes": { "type": "array", "minItems": 1, "maxItems": 50, "items": { "type": "object", "required": ["recipeId", "definition"], "properties": { "recipeId": { "type": "string" }, "cellName": { "type": "string" }, "definition": { "type": "object", "additionalProperties": true }, "trials": { "type": ["integer", "null"] }, "complete": { "type": ["integer", "null"] }, "pruned": { "type": ["integer", "null"] }, "aggregate": { "type": "object", "additionalProperties": true }, "coverage": { "type": ["number", "null"] }, "best": { "type": ["object", "null"], "additionalProperties": true } }, "additionalProperties": false } },
-          "selectedGhostyles": { "type": "array", "maxItems": 30, "items": { "type": "object", "required": ["recipeId", "seed", "source"], "properties": { "recipeId": { "type": "string" }, "seed": { "type": ["integer", "null"] }, "scores": { "type": "object", "additionalProperties": true }, "coverage": { "type": ["number", "null"] }, "palette": { "type": "array", "items": { "type": "string" } }, "source": { "type": "string", "maxLength": 49152 } }, "additionalProperties": false } }
-        },
-        "additionalProperties": false
-      },
-      "FuzzerReceipt": {
-        "type": "object",
-        "required": ["ok", "submissionId", "deleteToken"],
-        "properties": {
-          "ok": { "type": "boolean", "const": true },
-          "submissionId": { "type": "string" },
-          "deleteToken": { "type": "string", "description": "Secret credential required to delete this submission." },
-          "message": { "type": "string" }
-        },
-        "additionalProperties": false
-      },
       "QuoteAuthorization": {
         "type": "object",
         "required": ["@context", "id", "type", "attributedTo", "interactingObject", "interactionTarget"],
@@ -2400,21 +2367,49 @@
       },
       "FaceSetManifest": {
         "type": "object",
+        "description": "A volunteer set (no source, or source volunteer) needs consentVersion and consent. A film set (source film, from the browser extension) needs label and no consent fields.",
         "required": [
           "schemaVersion",
-          "consentVersion",
-          "consent",
           "frames"
         ],
         "properties": {
           "schemaVersion": {
             "const": "1"
           },
+          "source": {
+            "enum": [
+              "volunteer",
+              "film"
+            ],
+            "description": "Where the pictures come from. The default is volunteer."
+          },
+          "label": {
+            "type": "object",
+            "description": "Necessary for a film set. Stored in the private record, shown to the reviewer, deleted with the pictures.",
+            "required": [
+              "actor",
+              "title"
+            ],
+            "properties": {
+              "actor": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              }
+            }
+          },
           "consentVersion": {
-            "const": "faces-2026-12-v1"
+            "const": "faces-2026-12-v1",
+            "description": "Necessary for a volunteer set."
           },
           "consent": {
-            "const": true
+            "const": true,
+            "description": "Necessary for a volunteer set."
           },
           "app": {
             "type": "object",

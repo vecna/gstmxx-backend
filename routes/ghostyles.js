@@ -90,8 +90,7 @@ function createGhostylesRouter(ctx) {
         .filter((entry) => !after || entry.id > after);
       const page = candidates.slice(0, limit + 1);
       const hasMore = page.length > limit;
-      const items = page.slice(0, limit)
-        .map((entry) => store.publicEntry(ctx.directory, entry));
+      const items = page.slice(0, limit).map(store.publicEntry);
       return res
         .set("Cache-Control", CACHE_CONTROL)
         .json({
@@ -103,7 +102,7 @@ function createGhostylesRouter(ctx) {
     }
   });
 
-  router.get("/:id/module.js", limiter, (req, res, next) => {
+  router.get("/:id/ghostyle.json", limiter, (req, res, next) => {
     try {
       const { id } = req.params;
       if (!store.ID_PATTERN.test(id)) {
@@ -111,16 +110,10 @@ function createGhostylesRouter(ctx) {
       }
       const entry = store.readCatalog(ctx.directory).find((item) => item.id === id);
       if (!entry) return res.status(404).json({ error: "not_found" });
-      const source = store.readModule(ctx.directory, id);
-      if (source === null) {
-        const error = new Error(`Published Ghostyle module ${id} is missing`);
-        error.code = "GHOSTYLE_UNAVAILABLE";
-        return next(error);
-      }
       return res
         .set("Cache-Control", CACHE_CONTROL)
-        .type("text/javascript")
-        .send(source);
+        .type("application/json")
+        .send(store.readGhostyle(ctx.directory, id));
     } catch (error) {
       return next(error);
     }
@@ -134,7 +127,7 @@ function createGhostylesRouter(ctx) {
       }
       const entry = store.readCatalog(ctx.directory).find((item) => item.id === id);
       if (!entry) return res.status(404).json({ error: "not_found" });
-      return sendEntry(res, store.publicEntry(ctx.directory, entry));
+      return sendEntry(res, store.publicEntry(entry));
     } catch (error) {
       return next(error);
     }

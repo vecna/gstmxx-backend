@@ -1,17 +1,25 @@
 "use strict";
 
+/**
+ * Published Ghostyles. Each Ghostyle is one JSON file, `<id>.json`, in the
+ * Ghostyle directory (`data/ghostyles/`). The file holds the shapes and the
+ * data that the list shows: id, description, author, creation date and
+ * measurements. The format is defined in the ghostmaxxing repository,
+ * `lab-js/ghostyle-format.mjs`; check a file there with
+ * `npm run validate:ghostyle -- <file>` before you publish it. This store
+ * checks the fields that the API serves and the size of the file.
+ */
+
 const fs = require("node:fs");
 const path = require("node:path");
-const crypto = require("node:crypto");
 
-const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
-const MAX_MODULE_BYTES = 512 * 1024;
+const ID_PATTERN = /^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$/;
+const FORMAT = "ghostyle/1";
+const MESH = "mediapipe-face-468";
+const MAX_GHOSTYLE_BYTES = 256 * 1024;
 const TEXT_LIMITS = Object.freeze({
-  name: 80,
-  author: 80,
-  version: 24,
-  licence: 40,
-  description: 400,
+  description: 1000,
+  author: 200,
   tool: 40
 });
 
@@ -19,137 +27,122 @@ function catalogError(message) {
   return new Error(`Invalid Ghostyle catalog: ${message}`);
 }
 
-function textField(value, name, maxLength) {
+function unavailable(message) {
+  const error = new Error(message);
+  error.code = "GHOSTYLE_UNAVAILABLE";
+  return error;
+}
+
+function textField(value, name, maxLength, id) {
   if (value === undefined) return undefined;
   if (typeof value !== "string" || !value.trim() || value.trim().length > maxLength) {
-    throw catalogError(`${name} must be a non-empty string of at most ${maxLength} characters`);
+    throw catalogError(`${id}: ${name} must be a non-empty string of at most ${maxLength} characters`);
   }
   return value.trim();
 }
 
-function normalizeMeasured(value) {
+function normalizeMeasured(value, id) {
   if (value === undefined) return undefined;
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw catalogError("measured must be an object");
+    throw catalogError(`${id}: measured must be an object`);
   }
   const measured = {};
   if (value.escape_rate !== undefined) {
     if (!Number.isFinite(value.escape_rate) || value.escape_rate < 0 || value.escape_rate > 1) {
-      throw catalogError("measured.escape_rate must be between 0 and 1");
+      throw catalogError(`${id}: measured.escape_rate must be between 0 and 1`);
     }
     measured.escape_rate = value.escape_rate;
   }
   if (value.threshold !== undefined) {
-    if (!Number.isFinite(value.threshold)) throw catalogError("measured.threshold must be a number");
+    if (!Number.isFinite(value.threshold)) throw catalogError(`${id}: measured.threshold must be a number`);
     measured.threshold = value.threshold;
   }
-  if (value.tool !== undefined) measured.tool = textField(value.tool, "measured.tool", TEXT_LIMITS.tool);
-  return measured;
+  if (value.tool !== undefined) measured.tool = textField(value.tool, "measured.tool", TEXT_LIMITS.tool, id);
+  return Object.keys(measured).length ? measured : undefined;
 }
 
-function normalizeRecord(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw catalogError("each entry must be an object");
-  }
-  if (typeof value.id !== "string" || !ID_PATTERN.test(value.id)) {
-    throw catalogError("id must match ^[a-z0-9][a-z0-9-]{0,63}$");
-  }
-  const record = { id: value.id };
-  for (const field of ["name", "author", "version", "licence", "description"]) {
-    const text = textField(value[field], field, TEXT_LIMITS[field]);
-    if (text !== undefined) record[field] = text;
-  }
-  if (value.release_date !== undefined) {
-    const date = textField(value.release_date, "release_date", 10);
-    const timestamp = Date.parse(`${date}T00:00:00.000Z`);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)
-        || !Number.isFinite(timestamp)
-        || new Date(timestamp).toISOString().slice(0, 10) !== date) {
-      throw catalogError("release_date must be a valid YYYY-MM-DD date");
-    }
-    record.release_date = date;
-  }
-  const measured = normalizeMeasured(value.measured);
-  if (measured !== undefined) record.measured = measured;
-  return record;
-}
-
-function readCatalog(directory) {
-  let contents;
-  try {
-    contents = fs.readFileSync(path.join(directory, "catalog.json"), "utf8");
-  } catch (error) {
-    if (error.code === "ENOENT") return [];
-    throw error;
-  }
-  const data = JSON.parse(contents);
-  if (!Array.isArray(data)) throw catalogError("catalog.json must contain an array");
-
-  const seen = new Set();
-  return data.map((item) => {
-    const record = normalizeRecord(item);
-    if (seen.has(record.id)) throw catalogError(`duplicate id ${record.id}`);
-    seen.add(record.id);
-    return record;
-  }).sort((left, right) => left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
-}
-
-function readModule(directory, id) {
+/** Reads the text of one Ghostyle file, or null when there is no file. */
+function readGhostyle(directory, id) {
   if (!ID_PATTERN.test(id)) return null;
-  const modulePath = path.join(directory, "modules", `${id}.js`);
+  const file = path.join(directory, `${id}.json`);
   let stat;
   try {
-    stat = fs.statSync(modulePath);
+    stat = fs.statSync(file);
   } catch (error) {
     if (error.code === "ENOENT") return null;
     throw error;
   }
-  if (!stat.isFile() || stat.size > MAX_MODULE_BYTES) {
-    const error = new Error(`Published Ghostyle module ${id} is unavailable or exceeds ${MAX_MODULE_BYTES} bytes`);
-    error.code = "GHOSTYLE_UNAVAILABLE";
-    throw error;
+  if (!stat.isFile() || stat.size > MAX_GHOSTYLE_BYTES) {
+    throw unavailable(`Published Ghostyle ${id} is unavailable or exceeds ${MAX_GHOSTYLE_BYTES} bytes`);
   }
-  const sourceBytes = fs.readFileSync(modulePath);
-  if (sourceBytes.length > MAX_MODULE_BYTES) {
-    const error = new Error(`Published Ghostyle module ${id} exceeds ${MAX_MODULE_BYTES} bytes`);
-    error.code = "GHOSTYLE_UNAVAILABLE";
-    throw error;
-  }
-  let source;
+  const bytes = fs.readFileSync(file);
+  if (bytes.length > MAX_GHOSTYLE_BYTES) throw unavailable(`Published Ghostyle ${id} exceeds ${MAX_GHOSTYLE_BYTES} bytes`);
   try {
-    source = new TextDecoder("utf-8", { fatal: true }).decode(sourceBytes);
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
-    const error = new Error(`Published Ghostyle module ${id} is not valid UTF-8`);
-    error.code = "GHOSTYLE_UNAVAILABLE";
-    throw error;
+    throw unavailable(`Published Ghostyle ${id} is not valid UTF-8`);
   }
-  const headerStart = source.indexOf("==Ghostyle==");
-  if (headerStart < 0 || source.indexOf("==/Ghostyle==", headerStart) < 0) {
-    const error = new Error(`Published Ghostyle module ${id} is missing its Ghostyle header`);
-    error.code = "GHOSTYLE_UNAVAILABLE";
-    throw error;
-  }
-  return source;
 }
 
-function publicEntry(directory, record) {
-  const source = readModule(directory, record.id);
-  if (source === null) {
-    const error = new Error(`Published Ghostyle module ${record.id} is missing`);
-    error.code = "GHOSTYLE_UNAVAILABLE";
+/** Checks the fields that the API serves and returns the list record. */
+function normalizeGhostyle(id, text) {
+  let value;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    throw catalogError(`${id}.json is not valid JSON`);
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw catalogError(`${id}.json must contain an object`);
+  if (value.format !== FORMAT) throw catalogError(`${id}: format must be ${FORMAT}`);
+  if (value.mesh !== MESH) throw catalogError(`${id}: mesh must be ${MESH}`);
+  if (value.id !== id) throw catalogError(`${id}.json has the id ${JSON.stringify(value.id)}; the file name must be the id`);
+  if (!Array.isArray(value.shapes) || !value.shapes.length) throw catalogError(`${id}: shapes must be a non-empty list`);
+  const record = { id, description: textField(value.description, "description", TEXT_LIMITS.description, id) };
+  if (record.description === undefined) throw catalogError(`${id}: description is required`);
+  const author = textField(value.author, "author", TEXT_LIMITS.author, id);
+  if (author !== undefined) record.author = author;
+  if (value.created !== undefined) {
+    const timestamp = Date.parse(`${value.created}T00:00:00.000Z`);
+    if (typeof value.created !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value.created)
+        || !Number.isFinite(timestamp) || new Date(timestamp).toISOString().slice(0, 10) !== value.created) {
+      throw catalogError(`${id}: created must be a valid YYYY-MM-DD date`);
+    }
+    record.created = value.created;
+  }
+  const measured = normalizeMeasured(value.measured, id);
+  if (measured !== undefined) record.measured = measured;
+  return record;
+}
+
+/** Lists the published Ghostyles, sorted by id. */
+function readCatalog(directory) {
+  let names;
+  try {
+    names = fs.readdirSync(directory);
+  } catch (error) {
+    if (error.code === "ENOENT") return [];
     throw error;
   }
-  return {
-    ...record,
-    url: `/api/ghostyles/${record.id}/module.js`,
-    sha256: crypto.createHash("sha256").update(source, "utf8").digest("hex")
-  };
+  return names
+    .filter((name) => name.endsWith(".json"))
+    .map((name) => {
+      const id = name.slice(0, -".json".length);
+      if (!ID_PATTERN.test(id)) throw catalogError(`${name}: the file name must be a Ghostyle id followed by .json`);
+      return normalizeGhostyle(id, readGhostyle(directory, id));
+    })
+    .sort((left, right) => left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
+}
+
+function publicEntry(record) {
+  return { ...record, url: `/api/ghostyles/${record.id}/ghostyle.json` };
 }
 
 module.exports = {
   ID_PATTERN,
-  MAX_MODULE_BYTES,
+  FORMAT,
+  MESH,
+  MAX_GHOSTYLE_BYTES,
   readCatalog,
-  readModule,
+  readGhostyle,
   publicEntry
 };

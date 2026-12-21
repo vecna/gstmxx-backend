@@ -51,7 +51,7 @@ are removed with the pictures.
 | Route | Who | What |
 | --- | --- | --- |
 | `GET /api/face-sets/consent` | public | Consent text, version, limits, link to the research page. The Local Fuzzer shows this text. |
-| `POST /api/face-sets` | public, 5 per address per day | Multipart: field `manifest` (JSON), 1 to 9 files `frames` named `frame-00.jpg` … Returns `faceSetId`, `deleteToken`, `accepted`, `dropped`. |
+| `POST /api/face-sets` | public, 5 per address per day | Multipart: field `manifest` (JSON), 1 to 9 files `frames` named `frame-00.jpg` … Returns `faceSetId`, `deleteToken`, `accepted`, `dropped`. The Fuzzer sends a volunteer set, the browser extension sends a film set (see below). |
 | `GET /api/face-sets/:id` | owner (`X-Delete-Token`) | State of the submission. Never a picture. |
 | `DELETE /api/face-sets/:id` | owner (`X-Delete-Token`) | Removes the pictures. |
 | `GET /api/admin/face-sets/` | Basic Auth | Review page. |
@@ -84,6 +84,43 @@ person. With it, the research can connect a Ghostyle result with a face. The
 backend stores it only in the private record. A picture is a JPEG, 160 to
 1024 px on each side, 400 KB at most. A video with few poses is fine: one
 picture is a valid face set.
+
+## Face sets from a film
+
+The Ghostmaxxing research browser extension (`ghostmaxxing/extension/`) uses
+the same route. A person watches a film in the browser, selects up to 8
+pictures of one actor and sends them. The manifest of these face sets is
+different in three fields:
+
+```json
+{
+  "schemaVersion": "1",
+  "source": "film",
+  "app": { "name": "ghostmaxxing-research-extension", "version": "0.1.0" },
+  "label": { "actor": "Name of the actor", "title": "Title of the film" },
+  "frames": [{ "file": "frame-00.jpg", "yaw": 1.2, "pitch": -3.4, "roll": 0.5, "anchor": true }]
+}
+```
+
+- `source` is `"film"`. A manifest with no `source` is a volunteer set and
+  needs the consent fields, as before.
+- `label.actor` and `label.title` are necessary: 1 to 80 characters each.
+  The server removes control characters and double spaces.
+- There are no consent fields and no `fuzzerResultId`. The record has
+  `consentVersion: null`.
+
+All the other rules are the same: 9 pictures at most, the JPEG limits, the
+face check before a picture is saved, the review, the 30 days, the delete
+token. The label is deleted with the pictures.
+
+The review page shows the title and the actor. The export puts `source` and
+`label` in each identity of `dataset.json`. **Two face sets with the same
+actor are one person.** Join them, or keep one, before an analysis: if they
+stay two identities, the analysis counts a correct match as a false positive.
+The analysis in `ghostmaxxing` does not join them yet.
+
+The per-address limit of 5 face sets per day is low for a person who sends
+many actors. Raise `GSTMXX_FACE_SETS_RATE_MAX` for the time of the experiment.
 
 ## The face check (MediaPipe for Python)
 
@@ -154,11 +191,60 @@ npm run export:face-sets -- --name v0.2
 
 This writes `storage/face-sets/exports/v0.2/` with the accepted face sets and
 a `dataset.json`. Run it with the same `LAB_DATA_DIR` and `GSTMXX_STORAGE_DIR`
-as the service. The folder is private. Publish numbers only.
+as the service. The folder is private.
 
-When an owner deletes a face set, the backend removes it from each export in
-`storage/face-sets/exports/`. A copy that you moved to another machine is not
-cleaned: do the analysis on the server, or export again before each run.
+Then, in the `ghostmaxxing` checkout (it needs the Chromium of Playwright):
+
+```sh
+node scripts-dev/false-positives.cjs measure --dataset <export folder>
+node scripts-dev/false-positives.cjs analyse --dataset <export folder>
+```
+
+`measure` takes about 3 seconds for each picture with two Ghostyles on a
+machine with no GPU. The analysis writes these files in the export folder:
+
+| File | What it has | Who can see it |
+| --- | --- | --- |
+| `measurements.json` | The face descriptor of each picture, clean and with each Ghostyle. A descriptor is biometric data. | Private |
+| `results.json` | All the statistics, with a row for each person and the points of the map. | Private |
+| `results.public.json` | Sums, rates, summaries and histograms. No identity, no picture name, no descriptor. | Can be published |
+
+The rules of the public file are in `ghostmaxxing`,
+`scripts-dev/false-positives/stats.mjs` (`publicResults`, an allow-list):
+
+- There is no public file below 10 identities: with so few persons a number
+  can describe one person.
+- A group of probes (one pose, one range of head turn) below 5 shows its size
+  only.
+- The points of the descriptor map are not in the file. `analyse --public-map`
+  adds them: two numbers for each picture, the identities in a random order.
+  Decide this before you publish. The consent text says "numbers only".
+- No painted picture of a real person is saved (`--composites` is refused).
+- `page --dataset` refuses a face set of real persons.
+
+To publish the numbers, copy the public file to the site repository and
+build the method page:
+
+```sh
+cp <export folder>/results.public.json ../ghostmaxxing/data/false-positives/results.public.json
+cd ../ghostmaxxing && node scripts-dev/false-positives.cjs page
+```
+
+The page builder reads that file only, and it refuses a file that is not a
+public results file. The page shows the numbers of the real persons beside the
+generated faces, with no picture of a real person. The same page
+(`/research-false-positives.html`) is what a volunteer reads before the
+consent: `RESEARCH_PATH` in `lib/face-sets.js` links to it. If you change a
+promise of the consent text, change that page too
+(`ghostmaxxing/scripts-dev/false-positives/page.cjs`).
+
+When an owner deletes a face set, the backend removes its pictures from each
+export in `storage/face-sets/exports/`, and deletes `measurements.json`,
+`results.json` and `composites/` there: run the analysis again.
+`results.public.json` stays, because it has sums only. A copy that you moved
+to another machine is not cleaned: do the analysis in the export folder on
+the server. If you must copy an export, delete the copy after the analysis and
+export again before each run.
 
 ### Dataset formats
 
@@ -183,8 +269,11 @@ identity has its own measured angles, and 1 to 9 pictures.
     "frames": [ { "file": "faces/001/frame-00.jpg", "yaw": 1.2, "pitch": -0.5, "roll": 0.3, "anchor": true } ] } ] }
 ```
 
-The analysis script in ghostmaxxing reads format 1 today. The reader for
-format 2 is the next step of the research plan.
+The analysis script in ghostmaxxing reads the two formats. For format 2 it
+gives each picture the name of a pose from its angles (yaw: negative is left;
+pitch: positive is up; below 8 degrees the head is not turned), and it also
+groups the probes by the head turn from the frontal picture. An identity with
+the frontal picture only is in the gallery and has no probe.
 
 ## Public research data
 

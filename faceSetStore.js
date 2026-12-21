@@ -46,6 +46,7 @@ function create(directory, manifest, options = {}) {
   const record = {
     id: options.id || crypto.randomUUID(),
     status: "pending",
+    source: manifest.source || "volunteer",
     consentVersion: manifest.consentVersion,
     createdAt: iso(options.now),
     moderatedAt: null,
@@ -54,6 +55,7 @@ function create(directory, manifest, options = {}) {
     app: manifest.app,
     method: manifest.method,
     linkedResultId: manifest.linkedResultId || null,
+    label: manifest.label || null,
     frames: manifest.frames,
     droppedFrames: options.dropped || 0
   };

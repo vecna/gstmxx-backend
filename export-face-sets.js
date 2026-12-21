@@ -39,6 +39,8 @@ if (!name || process.argv.includes("--help")) {
     process.stdout.write(`export: ${result.identities} identities, ${result.frames} pictures -> ${result.folder}\n`);
     const counts = store.counts(paths.FACE_SETS_DIR);
     process.stdout.write(`ledger: ${counts.approved} approved, ${counts.pending} pending, ${counts.rejected} rejected, ${counts.expired} expired, ${counts.deleted} deleted\n`);
+    process.stdout.write("next: in ghostmaxxing, node scripts-dev/false-positives.cjs measure --dataset <this folder>, then analyse.\n");
+    process.stdout.write("      Only results.public.json can be published. See tutorials/face-sets.md.\n");
   } catch (error) {
     process.stderr.write(`export-face-sets: ${error.message}\n`);
     process.exitCode = 1;
