@@ -72,6 +72,22 @@ See `tutorials/face-sets.md` for the whole feature.
   **`GSTMXX_MOCK_FFPROBE=video|other`** bypass ffmpeg/ffprobe in the test suite.
   Never set these in production.
 
+## nginx and JavaScript modules
+
+The static client uses `.js` and `.mjs` files. nginx must serve both with a
+JavaScript MIME type. Older nginx MIME tables may only include `.js`. The site
+configuration in `nginx/ghostmaxxing.vecna.eu.conf` maps `.mjs` to
+`application/javascript` after the backend proxy rules. Apply the same rule to
+the HTTPS server block if Certbot created a separate block. Then check and reload
+nginx:
+
+```sh
+sudo nginx -t && sudo systemctl reload nginx
+curl -I https://ghostmaxxing.vecna.eu/lab-js/ghostyle-format.mjs
+```
+
+The response must be `200` with a JavaScript content type.
+
 ## What to back up
 
 Back up, treated as **secrets** where noted:
