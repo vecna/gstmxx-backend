@@ -303,6 +303,14 @@ The server checks it with `lib/ghostyle-format.mjs`, a copy of
 `lab-js/ghostyle-format.mjs` of the ghostmaxxing repository, and keeps it in
 `data/ghostyle-submissions/`. Nothing is public before a reviewer accepts it.
 
+The id is the name of the file, and there is no database: the files are the
+record. An id is thus unique in the published Ghostyles, in the review queue
+and in the Ghostyles that the site includes (`ghostyles.json`, only if the site
+files are installed). The server refuses an id that another Ghostyle has with
+409 `id_in_use`, and Ghostyle Showroom sends the Ghostyle again with another
+number. The same file sent two times gives the same `submissionId`. The ids
+that the tools make are described in the guide "Write a Ghostyle".
+
 Review the Ghostyles at `/api/admin/ghostyles/`, with the moderation login.
 The page draws each Ghostyle on the flat map of the face, if the site files
 are installed (`/data/face_canonical_uv.json`). **Accept and publish** writes

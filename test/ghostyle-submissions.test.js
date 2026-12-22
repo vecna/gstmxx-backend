@@ -27,17 +27,20 @@ function ghostyle(id = "showroom-a1b2c3d4", extra = {}) {
   };
 }
 
-function fixture(t, { rate = { windowMs: 60_000, max: 100 } } = {}) {
+function fixture(t, { rate = { windowMs: 60_000, max: 100 }, site = null } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ghostyle-submissions-"));
   const directory = path.join(root, "submissions");
   const ghostylesDirectory = path.join(root, "ghostyles");
   fs.mkdirSync(ghostylesDirectory);
+  const siteList = path.join(root, "ghostyles.json");
+  if (site) fs.writeFileSync(siteList, site);
   const app = express();
-  app.use("/api/ghostyle-submissions", createGhostyleSubmissionsRouter({ directory, ghostylesDirectory, rateLimit: rate }));
+  app.use("/api/ghostyle-submissions", createGhostyleSubmissionsRouter({ directory, ghostylesDirectory, siteList, rateLimit: rate }));
   app.use("/api/ghostyles", createGhostylesRouter({ directory: ghostylesDirectory, rateLimit: { windowMs: 60_000, max: 100 } }));
   app.use("/api/admin/ghostyles", createAdminGhostylesRouter({
     directory,
     ghostylesDirectory,
+    siteList,
     htmlPath: path.join(__dirname, "..", "admin", "ghostyles.html"),
     adminUser: "admin",
     adminPass: "secret"
@@ -110,6 +113,41 @@ test("an id that a published Ghostyle has is refused", async (t) => {
   assert.equal((await response.json()).error, "id_in_use");
 });
 
+test("an id that a waiting Ghostyle has is refused, and the same file again gives the same receipt", async (t) => {
+  const { base, directory } = await fixture(t);
+  const id = "showroom-quiet-falcon-42";
+  const other = { ...ghostyle(id), shapes: [{ points: [1, 2, 3], fill: "#ff0000" }] };
+  const [first, second] = await Promise.all([send(base, ghostyle(id)), send(base, other)]);
+  assert.deepEqual([first.status, second.status].sort(), [202, 409]);
+  const [accepted, refused, file] = first.status === 202 ? [first, second, ghostyle(id)] : [second, first, other];
+  assert.equal((await refused.json()).error, "id_in_use");
+  const { submissionId } = await accepted.json();
+  const again = await send(base, file);
+  assert.equal(again.status, 202);
+  assert.deepEqual(await again.json(), { ok: true, submissionId, status: "pending" });
+  assert.equal(submissions.list(directory).length, 1);
+  // Another number is free. A rejected id is free again.
+  assert.equal((await send(base, ghostyle("showroom-quiet-falcon-43"))).status, 202);
+  submissions.remove(directory, submissionId);
+  assert.equal((await send(base, other)).status, 202);
+});
+
+test("an id of the site is refused at the intake and at the review", async (t) => {
+  const { base, directory, ghostylesDirectory } = await fixture(t, { site: JSON.stringify([{ id: "panda", url: "ghostyles/panda.json" }]) });
+  assert.equal((await (await send(base, ghostyle("panda"))).json()).error, "id_in_use");
+  assert.equal((await send(base, ghostyle("panda-two"))).status, 202);
+  const old = submissions.create(directory, { ghostyleId: "panda", text: JSON.stringify(ghostyle("panda")) });
+  const approved = await fetch(`${base}/api/admin/ghostyles/${old.submissionId}/approve`, { method: "POST", headers: AUTH });
+  assert.equal(approved.status, 409);
+  assert.deepEqual(fs.readdirSync(ghostylesDirectory), []);
+});
+
+test("a list of the site that cannot be read does not stop the intake", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const { base } = await fixture(t, { site: "{ not JSON" });
+  assert.equal((await send(base, ghostyle())).status, 202);
+});
+
 test("the intake answers the preflight, and limits the number of requests and of waiting Ghostyles", async (t) => {
   const { base, directory } = await fixture(t, { rate: { windowMs: 60_000, max: 2 } });
   const preflight = await fetch(`${base}/api/ghostyle-submissions`, { method: "OPTIONS" });
@@ -172,12 +210,14 @@ test("a reviewer sees the Ghostyle, accepts it, and the list serves it", async (
 test("a reviewer rejects a Ghostyle, and cannot publish a second Ghostyle with the same id", async (t) => {
   const { base, directory } = await fixture(t);
   const first = (await (await send(base, ghostyle())).json()).submissionId;
-  const second = (await (await send(base, ghostyle())).json()).submissionId;
+  // Two files with one id in the queue: the intake refuses this now, an older queue can have them.
+  const queued = () => submissions.create(directory, { ghostyleId: ghostyle().id, text: JSON.stringify(ghostyle()) }).submissionId;
+  const second = queued();
   const rejected = await fetch(`${base}/api/admin/ghostyles/${second}/reject`, { method: "POST", headers: AUTH });
   assert.deepEqual(await rejected.json(), { ok: true });
   assert.equal((await fetch(`${base}/api/admin/ghostyles/${second}/reject`, { method: "POST", headers: AUTH })).status, 404);
 
-  const third = (await (await send(base, ghostyle())).json()).submissionId;
+  const third = queued();
   assert.equal((await fetch(`${base}/api/admin/ghostyles/${first}/approve`, { method: "POST", headers: AUTH })).status, 200);
   const conflict = await fetch(`${base}/api/admin/ghostyles/${third}/approve`, { method: "POST", headers: AUTH });
   assert.equal(conflict.status, 409);

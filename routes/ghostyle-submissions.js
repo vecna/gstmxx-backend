@@ -8,16 +8,16 @@
  *  - `POST /api/ghostyle-submissions`  the body is one Ghostyle JSON object.
  *
  * The server checks the Ghostyle with `lib/ghostyle-format.mjs`, the same
- * check that the site uses, and keeps it for a review. Nothing is public
+ * check that the site uses, refuses an id that another Ghostyle has, and keeps
+ * the Ghostyle for a review. Nothing is public
  * before a reviewer accepts it (routes/admin-ghostyles.js). The request has
  * no cookie, no picture and no face data: a Ghostyle is shapes and colours on
  * the points of the face mesh.
  */
 
-const fs = require("node:fs");
-const path = require("node:path");
 const express = require("express");
 const rateLimit = require("express-rate-limit");
+const ghostyles = require("../ghostyleStore.js");
 const submissions = require("../ghostyleSubmissionStore.js");
 
 /** Errors of an invalid Ghostyle that the response lists. */
@@ -43,6 +43,7 @@ function cors(req, res, next) {
  * @param {Object} ctx
  * @param {string} ctx.directory Submission directory.
  * @param {string} ctx.ghostylesDirectory Published Ghostyles, to refuse an id that is already in use.
+ * @param {string} [ctx.siteList] `ghostyles.json` of the installed site, for the same check.
  * @param {{windowMs?: number, max?: number}} [ctx.rateLimit]
  * @returns {import("express").Router}
  */
@@ -83,8 +84,16 @@ function createGhostyleSubmissionsRouter(ctx) {
       if (Buffer.byteLength(text, "utf8") > format.LIMITS.bytes) {
         return res.status(400).json({ ok: false, error: "too_large", message: `A Ghostyle file has at most ${format.LIMITS.bytes} bytes.` });
       }
-      if (fs.existsSync(path.join(ctx.ghostylesDirectory, `${ghostyle.id}.json`))) {
-        return res.status(409).json({ ok: false, error: "id_in_use", message: "A published Ghostyle has this id. Give the Ghostyle a new id." });
+      // The id becomes the file name, so it must be free in the published
+      // Ghostyles, in the site and in the queue. There is no `await` from here
+      // to create(): two requests cannot take the same id.
+      const waiting = submissions.findByGhostyleId(ctx.directory, ghostyle.id);
+      if (waiting?.text === text) {
+        // The same file again, for example because the first answer was lost.
+        return res.status(202).json({ ok: true, submissionId: waiting.submissionId, status: "pending" });
+      }
+      if (waiting || ghostyles.isIdInUse(ghostyle.id, { directory: ctx.ghostylesDirectory, siteList: ctx.siteList })) {
+        return res.status(409).json({ ok: false, error: "id_in_use", message: "Another Ghostyle has this id. Give the Ghostyle a new id." });
       }
       const record = submissions.create(ctx.directory, { ghostyleId: ghostyle.id, text });
       if (!record) {

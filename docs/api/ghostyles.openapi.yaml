@@ -185,7 +185,10 @@ paths:
       description: |
         The body is one Ghostyle file. The server checks it with the same
         format module as the site and keeps it for a review. Nothing is
-        public before a reviewer accepts it.
+        public before a reviewer accepts it. The id is the file name: it must
+        be free in the published Ghostyles, in the review queue and in the
+        Ghostyles of the site. The same file sent again gives the same
+        `submissionId`.
       requestBody:
         required: true
         content:
@@ -216,7 +219,7 @@ paths:
         '400':
           description: Not JSON (`invalid_json`), or not the Ghostyle format (`invalid_ghostyle`, with the first ten problems in `errors`).
         '409':
-          description: A published Ghostyle has this id (`id_in_use`).
+          description: Another Ghostyle has this id, published, in the review queue or in the site (`id_in_use`). Change the id and send the Ghostyle again.
         '413':
           description: The body is larger than a Ghostyle file can be (`too_large`).
         '429':

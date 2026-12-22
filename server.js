@@ -129,6 +129,8 @@ const CLIENT_INTERFACE_DIR = path.resolve(
     process.env.LAB_CLIENT_INTERFACE_DIR ||
     path.join(__dirname, "client-interface")
 );
+/** Ghostyles that the installed site includes. Their ids are in use. */
+const SITE_GHOSTYLES_LIST = path.join(CLIENT_INTERFACE_DIR, "ghostyles.json");
 const OPENAPI_SPEC_PATH = path.join(__dirname, "tutorials", "openapi.json");
 const ACTORS = ["video", "ghostyles", "news", "clipboard"];
 const ADMIN_USER = process.env.GSTMXX_ADMIN_USER || "admin";
@@ -1686,6 +1688,7 @@ function createApp() {
   app.use("/api/ghostyle-submissions", createGhostyleSubmissionsRouter({
     directory: paths.GHOSTYLE_SUBMISSIONS_DIR,
     ghostylesDirectory: paths.GHOSTYLES_DIR,
+    siteList: SITE_GHOSTYLES_LIST,
     rateLimit: {
       windowMs: parsePositiveInt(process.env.GSTMXX_GHOSTYLE_SUBMIT_RATE_WINDOW_MS, 60 * 60 * 1000),
       max: parsePositiveInt(process.env.GSTMXX_GHOSTYLE_SUBMIT_RATE_MAX, 10)
@@ -1756,6 +1759,7 @@ function createApp() {
   app.use("/api/admin/ghostyles", createAdminGhostylesRouter({
     directory: paths.GHOSTYLE_SUBMISSIONS_DIR,
     ghostylesDirectory: paths.GHOSTYLES_DIR,
+    siteList: SITE_GHOSTYLES_LIST,
     htmlPath: path.join(__dirname, "admin", "ghostyles.html"),
     adminUser: ADMIN_USER,
     adminPass: ADMIN_PASS

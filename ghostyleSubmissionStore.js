@@ -42,6 +42,11 @@ function list(directory) {
     .sort((left, right) => left.createdAt < right.createdAt ? -1 : left.createdAt > right.createdAt ? 1 : 0);
 }
 
+/** Finds the pending submission of a Ghostyle id, or null when there is none. */
+function findByGhostyleId(directory, ghostyleId) {
+  return list(directory).find((record) => record.ghostyleId === ghostyleId) || null;
+}
+
 /** Reads one submission, or null when there is none. */
 function read(directory, submissionId) {
   if (!SUBMISSION_ID_PATTERN.test(submissionId || "")) return null;
@@ -86,4 +91,4 @@ function remove(directory, submissionId) {
   }
 }
 
-module.exports = { SUBMISSION_ID_PATTERN, MAX_PENDING, list, read, create, remove };
+module.exports = { SUBMISSION_ID_PATTERN, MAX_PENDING, list, findByGhostyleId, read, create, remove };

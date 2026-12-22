@@ -152,6 +152,27 @@ function readCatalog(directory) {
     .sort((left, right) => left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
 }
 
+/**
+ * Tells if a public Ghostyle has this id: a published one, or one that the
+ * site includes. The id is the file name and the key of the Ghostyle, thus it
+ * is unique. The check does not see the review queue.
+ * @param {string} id Ghostyle id.
+ * @param {{directory: string, siteList?: string}} where Published Ghostyles, and the `ghostyles.json` of the installed site.
+ * @returns {boolean} False when the id is free. The list of the site can be absent.
+ */
+function isIdInUse(id, { directory, siteList }) {
+  if (fs.existsSync(path.join(directory, `${id}.json`))) return true;
+  if (!siteList) return false;
+  let entries;
+  try {
+    entries = JSON.parse(fs.readFileSync(siteList, "utf8"));
+  } catch (error) {
+    if (error.code !== "ENOENT") console.warn(`[ghostyles] cannot read ${siteList}: ${error.message}`);
+    return false;
+  }
+  return Array.isArray(entries) && entries.some((entry) => entry?.id === id);
+}
+
 function publicEntry(record) {
   return { ...record, url: `/api/ghostyles/${record.id}/ghostyle.json` };
 }
@@ -163,5 +184,6 @@ module.exports = {
   MAX_GHOSTYLE_BYTES,
   readCatalog,
   readGhostyle,
+  isIdInUse,
   publicEntry
 };

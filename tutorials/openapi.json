@@ -858,7 +858,7 @@
           "200": { "description": "Published. The answer has the id and the URL of the file." },
           "401": { "description": "Authentication required." },
           "404": { "description": "Submission not found." },
-          "409": { "description": "A published Ghostyle has this id. Nothing changed." },
+          "409": { "description": "A published Ghostyle, or a Ghostyle of the site, has this id. Nothing changed." },
           "422": { "description": "The stored Ghostyle no longer has the format. Nothing changed." }
         }
       }
@@ -1018,7 +1018,7 @@
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GhostyleSubmissionReceipt" } } }
           },
           "400": { "description": "Not JSON (invalid_json), or not the Ghostyle format (invalid_ghostyle, with the first ten problems in errors)." },
-          "409": { "description": "A published Ghostyle has this id (id_in_use)." },
+          "409": { "description": "Another Ghostyle has this id, published, in the review queue or in the site (id_in_use). Change the id and send the Ghostyle again. The same file sent again is not refused: it gives the same submissionId." },
           "413": { "description": "The body is larger than a Ghostyle file can be (too_large)." },
           "429": { "description": "Too many Ghostyles from this address (rate_limited)." },
           "503": { "description": "Too many Ghostyles wait for a review (queue_full)." }

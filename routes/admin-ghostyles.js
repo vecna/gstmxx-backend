@@ -22,10 +22,13 @@ const fs = require("node:fs");
 const path = require("node:path");
 const express = require("express");
 const { basicAuth } = require("./admin.js");
+const ghostyles = require("../ghostyleStore.js");
 const submissions = require("../ghostyleSubmissionStore.js");
 const { loadFormat } = require("./ghostyle-submissions.js");
 
 const FORMAT_FILE = path.join(__dirname, "..", "lib", "ghostyle-format.mjs");
+
+const ID_IN_USE = "A published Ghostyle, or a Ghostyle of the site, has this id. Reject this submission.";
 
 /** The data of a submission that the list shows. */
 function summary(record) {
@@ -50,6 +53,7 @@ function summary(record) {
  * @param {Object} ctx
  * @param {string} ctx.directory Submission directory.
  * @param {string} ctx.ghostylesDirectory Published Ghostyles.
+ * @param {string} [ctx.siteList] `ghostyles.json` of the installed site, to refuse the id of a Ghostyle of the site.
  * @param {string} ctx.htmlPath Review page.
  * @param {string} ctx.adminUser
  * @param {string} ctx.adminPass
@@ -83,13 +87,17 @@ function createAdminGhostylesRouter(ctx) {
       } catch (error) {
         return res.status(422).json({ ok: false, message: `The Ghostyle is not valid: ${error.message}` });
       }
+      if (ghostyles.isIdInUse(ghostyle.id, { directory: ctx.ghostylesDirectory, siteList: ctx.siteList })) {
+        return res.status(409).json({ ok: false, message: ID_IN_USE });
+      }
       fs.mkdirSync(ctx.ghostylesDirectory, { recursive: true });
       const target = path.join(ctx.ghostylesDirectory, `${ghostyle.id}.json`);
       try {
+        // `wx` does not write on an existing file: the last guard for a unique id.
         fs.writeFileSync(target, record.text, { flag: "wx" });
       } catch (error) {
         if (error.code === "EEXIST") {
-          return res.status(409).json({ ok: false, message: "A published Ghostyle has this id. Reject this submission." });
+          return res.status(409).json({ ok: false, message: ID_IN_USE });
         }
         throw error;
       }
