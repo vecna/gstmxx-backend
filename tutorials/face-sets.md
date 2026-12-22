@@ -129,26 +129,56 @@ starts `services/face_check.py` for each submission and sends the pictures on
 standard input. The model is the same `face_landmarker.task` that the lab uses
 in the browser.
 
-Install, as the service user:
+### Installation on Debian or Ubuntu
+
+Install the system packages. `libegl1`, `libgles2` and `libgl1` provide the
+shared libraries that MediaPipe needs, including on a server with no desktop.
 
 ```sh
-python3 -m venv /var/www/ghostmaxxing/face-check-venv
-/var/www/ghostmaxxing/face-check-venv/bin/pip install mediapipe
+sudo apt install python3 python3-venv libegl1 libgles2 libgl1 ffmpeg
 ```
 
+As the service user, from the backend checkout:
+
 ```sh
-GSTMXX_FACE_CHECK_PYTHON=/var/www/ghostmaxxing/face-check-venv/bin/python
-GSTMXX_FACE_LANDMARKER_MODEL=/var/www/ghostmaxxing/client-interface/lab-js/vendor/face_landmarker.task
+python3 -m venv face-check-venv
+face-check-venv/bin/python -m pip install mediapipe opencv-python-headless numpy
+```
+
+Use the headless OpenCV package on the server. It provides the `cv2` module
+that decodes the JPEG pictures. NumPy and MediaPipe are also imported directly
+by the face check.
+
+Add these settings to `env` (the file loaded by `npm run serve`). Adjust the
+absolute paths to the actual backend checkout and deployed client directory.
+For example, with the backend in `/home/gstmxx/gstmxx-backend` and the client
+in `/var/www/ghostmaxxing`:
+
+```ini
+GSTMXX_CLIENT_INTERFACE_DIR=/var/www/ghostmaxxing
+GSTMXX_FACE_CHECK_PYTHON=/home/gstmxx/gstmxx-backend/face-check-venv/bin/python
+GSTMXX_FACE_LANDMARKER_MODEL=/var/www/ghostmaxxing/lab-js/vendor/face_landmarker.task
 GSTMXX_FACE_CHECK_ISOLATE=unshare
 ```
 
-The package is large: it installs numpy, OpenCV, matplotlib and other
-libraries. Without `GSTMXX_FACE_LANDMARKER_MODEL` the backend looks for the
-model in the client folder and in `../ghostmaxxing/lab-js/vendor/`.
+Test `unshare -r -n true` as the service user before enabling that setting.
+Without `GSTMXX_FACE_LANDMARKER_MODEL`, the backend looks for the model in the
+client folder and in `../ghostmaxxing/lab-js/vendor/`.
 
-Check: the start log says `[face-sets] face check ready (MediaPipe <version>)`
-and `GET /healthz` has `"faceCheck": "ok"`. In every other state the intake
-answers 503 and saves nothing. It never accepts a picture without the check.
+Restart the backend and check its health endpoint:
+
+```sh
+curl -fsS http://127.0.0.1:4040/healthz
+```
+
+The start log should say `[face-sets] face check ready (MediaPipe <version>)`
+and the health response should contain `"faceCheck": "ok"`. In every other
+state the intake answers 503 and saves nothing.
+
+If the log contains `No module named 'cv2'`, install `opencv-python-headless`
+in the Python environment configured above. If it contains `libEGL.so.1:
+cannot open shared object file`, install the system graphics libraries from
+the first command and restart the backend.
 
 ### MediaPipe and the network
 

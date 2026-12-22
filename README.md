@@ -90,16 +90,33 @@ from one origin. `GSTMXX_CLIENT_INTERFACE_DIR` or the legacy
 `LAB_CLIENT_INTERFACE_DIR` can point at an isolated staged client directory;
 the frontend integration harness uses this to avoid modifying the checkout.
 
-Run locally:
+Requires Node >= 20.16. On Debian or Ubuntu, install the system packages for
+video approval (`ffmpeg` and `ffprobe`) and the face check:
 
-```bash
-npm install
-cp env.example env
-npm start
+```sh
+sudo apt install ffmpeg python3 python3-venv libegl1 libgles2 libgl1
 ```
 
-Requires Node >= 20.16. Video approval requires `ffmpeg` and `ffprobe` on
-`PATH` unless the test-only mock variables are set.
+As the service user, from the backend checkout, install the Python packages:
+
+```sh
+python3 -m venv face-check-venv
+face-check-venv/bin/python -m pip install mediapipe opencv-python-headless numpy
+```
+
+From the backend checkout, install the Node dependencies and create the
+configuration file for a new installation:
+
+```sh
+npm ci
+cp env.example env
+```
+
+Set `GSTMXX_FACE_CHECK_PYTHON` in `env` to the absolute path of
+`face-check-venv/bin/python`. Set `GSTMXX_FACE_LANDMARKER_MODEL` to the
+`lab-js/vendor/face_landmarker.task` file in the deployed client. See the
+[face-set installation guide](tutorials/face-sets.md) for configuration,
+network isolation and the start-up check. Start the backend with `npm start`.
 
 ## manual-add-post.js
 
@@ -221,9 +238,9 @@ The pictures are private: no public route and no nginx alias reaches
 `storage/face-sets/`. A developer accepts or rejects each set on
 `/api/admin/face-sets/`. A set with no decision in 30 days is deleted.
 
-The face check needs Python with the `mediapipe` package and the
-`face_landmarker.task` model. Read `tutorials/face-sets.md` before you deploy:
-it has the install steps, the network isolation of MediaPipe, the review
+The face check needs Python with MediaPipe, OpenCV, NumPy, the system
+EGL/OpenGL libraries and the `face_landmarker.task` model. Read
+`tutorials/face-sets.md` before you deploy. It has the install steps, the network isolation of MediaPipe, the review
 rules, the export (`npm run export:face-sets -- --name v0.2`), the dataset
 formats and the backup notes.
 
