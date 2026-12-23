@@ -109,7 +109,13 @@ test("approve publishes to web + feed + federates; delete retires it", async () 
   const delBody = await del.json();
   assert.ok("federation" in delBody);
 
-  assert.equal((await fetch(`${base}/posts/${postId}`, { headers: { Accept: "text/html" } })).status, 404);
+  const removed = await fetch(`${base}/posts/${postId}`, { headers: { Accept: "text/html" } });
+  assert.equal(removed.status, 404);
+  assert.match(removed.headers.get("content-type"), /text\/html/);
+  assert.match(await removed.text(), /This post is no longer available/);
+  const removedObject = await fetch(`${base}/posts/${postId}`, { headers: { Accept: "application/activity+json" } });
+  assert.equal(removedObject.status, 404);
+  assert.equal((await removedObject.json()).ok, false);
   const feedXml2 = await (await fetch(`${base}/feed/ghostyles.xml`)).text();
   assert.equal(feedXml2.includes(`/posts/${postId}`), false);
 });

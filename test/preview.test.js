@@ -53,6 +53,18 @@ test("video post: og:image is the poster thumbnail, plus og:video", () => {
   assert.match(html, /og:video" content="https:\/\/ghostmaxxing\.vecna\.eu\/videos\/y\.mp4"/);
   assert.match(html, /<video /);
   assert.match(html, /poster="https:\/\/ghostmaxxing\.vecna\.eu\/thumbnails\/thumb-y\.png"/);
+  assert.match(html, /href="\/styles\/styles\.css"/);
+  assert.match(html, /id="removed-post" hidden/);
+  assert.match(html, /checkUnavailable\("\/api\/posts\/"/);
+});
+
+test("removed post uses site styles and links to the data policy and gallery", () => {
+  const html = preview.renderRemovedPostPage();
+  assert.match(html, /href="\/styles\/styles\.css"/);
+  assert.match(html, /This post is no longer available/);
+  assert.match(html, /href="\/data-protection\.html"/);
+  assert.match(html, /href="\/gallery\.html"/);
+  assert.doesNotMatch(html, /id="removed-post" hidden/);
 });
 
 test("content is HTML-escaped (no injection via the note body)", () => {

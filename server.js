@@ -1988,14 +1988,17 @@ function createApp() {
   app.get("/posts/:id", async (req, res, next) => {
     debugS("GET /posts/:id: serving ActivityPub object id=%s", req.params.id);
     const post = postStore.read(POST_DIR, req.params.id, req.flow.id);
+    const accept = req.get("accept") || "";
+    const wantsActivityPub = /application\/(activity|ld)\+json/i.test(accept);
     if (!post) {
       debugI("GET /posts/:id: post not found id=%s", req.params.id);
+      if (!wantsActivityPub && /text\/html/i.test(accept)) {
+        return res.status(404).type("html").send(preview.renderRemovedPostPage());
+      }
       return res.status(404).json({ ok: false, message: "Post not found." });
     }
     // Same resource, two representations: a browser (Accept: text/html) gets the
     // Open Graph preview page; a fediverse server gets the ActivityPub object.
-    const accept = req.get("accept") || "";
-    const wantsActivityPub = /application\/(activity|ld)\+json/i.test(accept);
     if (!wantsActivityPub) {
       req.flow.next("POST_PAGE_SERVED", { postId: post.id });
       return res.type("html").send(preview.renderPostPage(post, {

@@ -125,6 +125,9 @@ Do **not** back up:
 
 1. **Public web + preview.** `GET /posts/:id` is content-negotiated: browsers
    get an Open Graph HTML page, fediverse servers get the ActivityPub object.
+   The HTML uses the installed site's shared stylesheet. Cached HTML checks
+   the live post API and displays the removal notice when the post is gone.
+   The nginx post cache key is versioned to replace old cached HTML on deploy.
    Plus `/feed/<actor>.xml` and `/feed/all.xml` (RSS), and the media paths
    `/videos/`, `/clipboard/`, `/thumbnails/`.
 2. **Federation (server-to-server).** `/.well-known/webfinger`, the actor

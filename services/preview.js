@@ -9,8 +9,8 @@
  * fediverse Note whose `url` points here) a rich preview appears. The image is
  * the attachment for a picture, or the stored poster thumbnail for a video.
  *
- * Self-contained (inline CSS, no external assets) so it renders even before the
- * client static layer is deployed.
+ * Uses the shared site stylesheet. The browser checks the uncached post API
+ * so a cached HTML page can show a removal notice after deletion.
  */
 
 /**
@@ -51,6 +51,37 @@ function ogImageFor(post) {
   if (!a) return null;
   if (String(a.mediaType).startsWith("image/")) return a.url;
   return a.thumbnailUrl || null;
+}
+
+const POST_PAGE_STYLE = `
+      main { width: min(760px, calc(100% - 32px)); margin: 0 auto; padding: 48px 0; }
+      h1, h2 { color: var(--gm-ink); font-family: var(--serif); line-height: 1.15; }
+      h1 { font-size: clamp(2rem, 5vw, 3rem); }
+      .kicker { font: 700 .8rem/1.5 var(--mono); }
+      img, video { display: block; width: 100%; margin: 16px 0; }
+      p { white-space: pre-wrap; overflow-wrap: anywhere; }
+      a { text-decoration: underline; text-underline-offset: 3px; }
+      .social { margin-top: 24px; padding-top: 18px; border-top: 2px solid var(--gm-ink); }
+      .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+      button, .button { border: 2px solid var(--gm-ink); border-radius: 999px; padding: 10px 22px; background: var(--gm-pink); color: var(--gm-ink); font: inherit; font-weight: 700; cursor: pointer; text-decoration: none; }
+      [hidden] { display: none !important; }
+`;
+
+/** Render the removal notice for both cached and fresh post pages. */
+function removalNotice(hidden = false) {
+  return `<section id="removed-post"${hidden ? " hidden" : ""}>
+        <h1>This post is no longer available.</h1>
+        <p><strong>Contributors can delete their shared videos and pictures at any time.</strong> Read our <a href="/data-protection.html">data protection policy</a> for details.</p>
+        <div class="actions"><a class="button" href="/gallery.html">Shared gallery</a><a class="button" href="/">Home</a></div>
+      </section>`;
+}
+
+/** Return a styled HTML page when the backend no longer has the post. */
+function renderRemovedPostPage() {
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Post unavailable · Ghostmaxxing</title><link rel="stylesheet" href="/styles/styles.css"><style>${POST_PAGE_STYLE}</style></head>
+<body><main>${removalNotice()}</main></body></html>`;
 }
 
 /**
@@ -97,23 +128,13 @@ function renderPostPage(post, options) {
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>${escapeHtml(headline)}</title>
     ${meta}
-    <style>
-      :root { color-scheme: light dark; }
-      body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: #0f1013; color: #f2f3f5; }
-      main { max-width: 640px; margin: 0 auto; padding: 24px; }
-      .kicker { color: #9aa3b2; font-size: 13px; letter-spacing: .04em; text-transform: uppercase; }
-      img, video { display: block; width: 100%; border-radius: 10px; background: #000; margin: 16px 0; }
-      p { white-space: pre-wrap; word-break: break-word; }
-      a { color: #7db3ff; }
-      .social { margin-top: 24px; padding-top: 18px; border-top: 1px solid #ffffff2b; }
-      .social__counts { color: #b8c0cc; font-size: 14px; }
-      .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
-      button, .button { border: 1px solid #7db3ff; border-radius: 6px; padding: 8px 12px; background: transparent; color: #dceaff; font: inherit; cursor: pointer; text-decoration: none; }
-      .fediverse-note { color: #b8c0cc; font-size: 14px; }
-    </style>
+    <link rel="stylesheet" href="/styles/styles.css">
+    <style>${POST_PAGE_STYLE}</style>
   </head>
   <body>
     <main>
+      ${removalNotice(true)}
+      <article id="available-post" data-post-id="${escapeHtml(post.id)}">
       <div class="kicker">@${escapeHtml(post.actor)} · ${escapeHtml(post.createdAt)}</div>
       ${post.title ? `<h1>${escapeHtml(post.title)}</h1>` : ""}
       ${post.subtitle ? `<p class="deck">${escapeHtml(post.subtitle)}</p>` : ""}
@@ -130,9 +151,30 @@ function renderPostPage(post, options) {
         <p>This page is also the post’s ActivityPub address. Fediverse servers can fetch the same URL as a federated Note.</p>
         <p class="fediverse-note">Follow the complete picture gallery as <strong>${escapeHtml(galleryActor)}</strong>${galleryFollowers ? ` · ${galleryFollowers} ${galleryFollowers === 1 ? "follower" : "followers"}` : ""}. Search for that handle in your Fediverse client.</p>
       </section>
+      </article>
     </main>
     <script>
       (() => {
+        const article = document.getElementById("available-post");
+        const removed = document.getElementById("removed-post");
+        const showRemoved = () => {
+          article.querySelector("video")?.pause();
+          article.remove();
+          removed.hidden = false;
+          document.title = "Post unavailable · Ghostmaxxing";
+        };
+        // A cached page must check the live record. A network error alone does
+        // not prove that the contributor removed the post.
+        const checkUnavailable = url => fetch(url, { method: "HEAD", cache: "no-store" })
+          .then(response => { if (response.status === 404 || response.status === 410) showRemoved(); })
+          .catch(() => {});
+        const checkPost = () => checkUnavailable("/api/posts/" + encodeURIComponent(article.dataset.postId));
+        checkPost();
+        const media = article.querySelector("video, img");
+        if (media) media.addEventListener("error", () => {
+          checkPost();
+          if (new URL(media.src).origin === location.origin) checkUnavailable(media.src);
+        });
         const url = location.href;
         const description = document.querySelector('meta[property="og:description"]')?.content || '';
         const copy = () => navigator.clipboard && navigator.clipboard.writeText(url);
@@ -148,4 +190,4 @@ function renderPostPage(post, options) {
 `;
 }
 
-module.exports = { renderPostPage, ogImageFor, escapeHtml, truncate };
+module.exports = { renderPostPage, renderRemovedPostPage, ogImageFor, escapeHtml, truncate };
