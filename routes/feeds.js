@@ -5,7 +5,8 @@
  *
  * RSS feeds built from the post store — one surface of the "one record, four
  * surfaces" model. `/feed/<actor>.xml` is the posts of a raw actor;
- * `/feed/all.xml` merges every actor. Each item links to the post's permalink
+ * `/feed/all.xml` merges the content actors, without the filter actors: a digest
+ * repeats a post that the feed already has. Each item links to the post's permalink
  * (the content-negotiated `/posts/:id`) and carries the media as an
  * `<enclosure>`.
  *
@@ -53,7 +54,10 @@ function itemFor(post, baseUrl) {
  * @param {import("../postStore")} ctx.postStore
  * @param {string} ctx.postDir
  * @param {string} ctx.baseUrl
- * @param {ReadonlyArray<string>} ctx.actors - Valid raw actor handles.
+ * @param {ReadonlyArray<string>} ctx.actors - Handles with a feed of their own.
+ * @param {ReadonlyArray<string>} ctx.contentActors - Handles in `/feed/all.xml`.
+ * @param {(handle:string)=>Object[]} ctx.postsServedBy - Posts of one feed,
+ *        newest first. An echo filter gives the posts that it repeats.
  * @param {import("../services/xml")} ctx.xml
  * @returns {import("express").Router}
  */
@@ -68,10 +72,12 @@ function createFeedsRouter(ctx) {
     let posts;
     let title;
     if (which === "all") {
-      posts = ctx.postStore.list(ctx.postDir, req.flow && req.flow.id);
+      posts = ctx.postStore
+        .list(ctx.postDir, req.flow && req.flow.id)
+        .filter((post) => ctx.contentActors.includes(post.actor));
       title = "Ghostmaxxing — all updates";
     } else if (ctx.actors.includes(which)) {
-      posts = ctx.postStore.listByActor(ctx.postDir, which, req.flow && req.flow.id);
+      posts = ctx.postsServedBy(which);
       title = `Ghostmaxxing — ${which}`;
     } else {
       return res.status(404).json({ ok: false, message: "Unknown feed." });

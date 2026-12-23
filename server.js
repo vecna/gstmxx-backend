@@ -67,6 +67,7 @@ const { createFeedsRouter } = require("./routes/feeds.js");
 const { createLatestRouter } = require("./routes/latest.js");
 const { createProfileRouter } = require("./routes/profile.js");
 const { createGalleryRouter } = require("./routes/gallery.js");
+const { PREVIEW_SIZE, createFediverseRouter } = require("./routes/fediverse.js");
 const { createGhostylesRouter } = require("./routes/ghostyles.js");
 const { createGhostyleSubmissionsRouter } = require("./routes/ghostyle-submissions.js");
 const { createAdminGhostylesRouter } = require("./routes/admin-ghostyles.js");
@@ -133,8 +134,25 @@ const CLIENT_INTERFACE_DIR = path.resolve(
 );
 /** Ghostyles that the installed site includes. Their ids are in use. */
 const SITE_GHOSTYLES_LIST = path.join(CLIENT_INTERFACE_DIR, "ghostyles.json");
+/** Avatar of an account with no picture of its own: the icon of the site. */
+const SITE_ICON_PATH = "/images/logo/favicon-512.png";
 const OPENAPI_SPEC_PATH = path.join(__dirname, "tutorials", "openapi.json");
 const ACTORS = ["video", "ghostyles", "news", "clipboard"];
+
+/**
+ * Biography of a content actor with no stored profile. A person who opens the
+ * account on their own server reads this before they follow. `npm run profile`
+ * replaces it.
+ * @type {Readonly<Record<string, string>>}
+ */
+const ACTOR_SUMMARIES = Object.freeze({
+  video: "Approved clips of real makeup from Makeup Lab, to test face recognition.",
+  ghostyles:
+    "New Ghostyles that a reviewer accepted, and approved clips from Ghostyle Editor. " +
+    "A Ghostyle is a digital makeup pattern that you can try on your face.",
+  news: "News of the Ghostmaxxing project.",
+  clipboard: "Pictures and screenshots from the Ghostmaxxing tools."
+});
 const ADMIN_USER = process.env.GSTMXX_ADMIN_USER || "admin";
 const ADMIN_PASS = process.env.GSTMXX_ADMIN_PASS || "change-me-now-2026";
 
@@ -210,9 +228,7 @@ function isServableActor(handle) {
  * @returns {string}
  */
 function describeActor(handle) {
-  if (ACTORS.includes(handle)) {
-    return "Content actor served by the Ghostmaxxing backend.";
-  }
+  if (ACTOR_SUMMARIES[handle]) return ACTOR_SUMMARIES[handle];
   const spec = digest.parseDigestSpec(handle);
   if (!spec) return "Filter actor.";
   if (spec.mode === "echo") {
@@ -496,6 +512,17 @@ function resolveProfileImage(handle, record) {
 }
 
 /**
+ * The icon of the site, if the site files are installed. An account with no
+ * avatar looks abandoned in a Fediverse app.
+ *
+ * @returns {{url:string, mediaType:string}|null}
+ */
+function siteIcon() {
+  if (!fs.existsSync(path.join(CLIENT_INTERFACE_DIR, SITE_ICON_PATH))) return null;
+  return { url: new URL(SITE_ICON_PATH, BASE_URL).href, mediaType: "image/png" };
+}
+
+/**
  * Build the `Person` document for a local actor.
  *
  * Shared by the actor dispatcher and by {@link publishProfileUpdate}, so that
@@ -511,7 +538,7 @@ async function buildActorPerson(ctx, handle) {
   if (!isServableActor(handle)) return null;
   const keys = await ctx.getActorKeyPairs(handle);
   const profile = profileStore.read(handle);
-  const avatar = resolveProfileImage(handle, profile.avatar);
+  const avatar = resolveProfileImage(handle, profile.avatar) || siteIcon();
   const header = resolveProfileImage(handle, profile.header);
   const fields = Array.isArray(profile.fields) ? profile.fields : [];
 
@@ -526,7 +553,8 @@ async function buildActorPerson(ctx, handle) {
     manuallyApprovesFollowers: false,
     discoverable: profile.discoverable !== false,
     indexable: profile.indexable !== false,
-    url: new URL(profile.url || "/", BASE_URL),
+    // The page that shows the accounts and their recent posts.
+    url: new URL(profile.url || `/fediverse.html#${handle}`, BASE_URL),
     icon: avatar
       ? new Image({ url: new URL(avatar.url), mediaType: avatar.mediaType })
       : null,
@@ -539,7 +567,9 @@ async function buildActorPerson(ctx, handle) {
     publicKey: keys[0]?.cryptographicKey,
     assertionMethods: keys.map((key) => key.multikey),
     inbox: ctx.getInboxUri(handle),
+    outbox: ctx.getOutboxUri(handle),
     followers: ctx.getFollowersUri(handle),
+    featured: ctx.getFeaturedUri(handle),
     endpoints: new Endpoints({ sharedInbox: ctx.getInboxUri() })
   });
 }
@@ -570,6 +600,69 @@ federation.setFollowersDispatcher(
         id: new URL(row.actorId),
         inboxId: new URL(row.inboxUrl)
       }))
+    };
+  }
+);
+
+/** Activities that an outbox gives. A person who wants more has the feed. */
+const OUTBOX_SIZE = 20;
+
+/**
+ * The posts that an account sends to its followers, newest first: its own
+ * posts, or for an echo filter the posts of the source that it repeats.
+ *
+ * @param {string} handle
+ * @returns {Object[]}
+ */
+function postsServedBy(handle) {
+  const echo = ECHO_FILTERS.find((filter) => filter.handle === handle);
+  if (!echo) return postStore.listByActor(POST_DIR, handle);
+  return postStore
+    .listByActor(POST_DIR, echo.spec.source)
+    .filter((post) => postStore.mediaOf(post) === echo.spec.media);
+}
+
+// ActivityPub asks for an outbox in each actor. Mastodon reads only its
+// `totalItems`, for the number of posts in the profile.
+//
+// The collection has no pages. The nginx cache key of /federation/actors/ does
+// not have the query string, so each page would be the first answer in the cache.
+federation
+  .setOutboxDispatcher(
+    "/federation/actors/{handle}/outbox",
+    async (ctx, handle) => {
+      if (!isServableActor(handle)) return null;
+      const posts = postsServedBy(handle).slice(0, OUTBOX_SIZE);
+      return {
+        items: await Promise.all(
+          posts.map((post) =>
+            post.actor === handle
+              ? createActivity(ctx, post, `/federation/activities/create-${post.id}`)
+              : boostActivity(ctx, handle, post, `/federation/activities/boost-${handle}-${post.id}`)
+          )
+        )
+      };
+    }
+  )
+  .setCounter((_ctx, handle) =>
+    isServableActor(handle) ? postsServedBy(handle).length : null
+  );
+
+// Mastodon does not copy the old posts of an account that nobody on the server
+// follows: the profile is empty. It copies the posts of `featured` and shows
+// them as pinned. An echo filter has none, because a server accepts there only
+// the posts that the account wrote.
+federation.setFeaturedDispatcher(
+  "/federation/actors/{handle}/featured",
+  async (_ctx, handle) => {
+    if (!isServableActor(handle)) return null;
+    const posts = postsServedBy(handle)
+      .filter((post) => post.actor === handle)
+      .slice(0, PREVIEW_SIZE);
+    return {
+      items: await Promise.all(
+        posts.map(async (post) => Note.fromJsonLd(await activityPubPost(post)))
+      )
     };
   }
 );
@@ -1208,23 +1301,55 @@ async function activityPubPost(post, traceId) {
   return json;
 }
 
-async function announcePost(post, traceId) {
-  const ctx = federation.createContext(new URL(BASE_URL), undefined);
-  const actor = ctx.getActorUri(post.actor);
+/**
+ * The `Create` of a post, for a delivery and for the outbox.
+ *
+ * @param {Object} ctx - A Fedify context.
+ * @param {Object} post
+ * @param {string} activityPath - Path of the activity id on this origin.
+ * @param {string} [traceId]
+ * @returns {Promise<Create>}
+ */
+async function createActivity(ctx, post, activityPath, traceId) {
   const object = await activityPubPost(post, traceId);
-  const activityId = new URL(
-    `/federation/activities/create-${post.id}-${Date.now()}`,
-    BASE_URL
-  );
-  const activity = await Create.fromJsonLd({
+  return Create.fromJsonLd({
     "@context": object["@context"],
-    id: activityId.href,
+    id: new URL(activityPath, BASE_URL).href,
     type: "Create",
-    actor: actor.href,
+    actor: ctx.getActorUri(post.actor).href,
     object,
     to: object.to,
     cc: object.cc
   });
+}
+
+/**
+ * The `Announce` (boost) of a post by an echo filter, for a delivery and for
+ * the outbox.
+ *
+ * @param {Object} ctx - A Fedify context.
+ * @param {string} filterHandle
+ * @param {Object} post
+ * @param {string} activityPath - Path of the activity id on this origin.
+ * @returns {Announce}
+ */
+function boostActivity(ctx, filterHandle, post, activityPath) {
+  return new Announce({
+    id: new URL(activityPath, BASE_URL),
+    actor: ctx.getActorUri(filterHandle),
+    object: new URL(`/posts/${post.id}`, BASE_URL),
+    tos: [PUBLIC_COLLECTION],
+    ccs: [ctx.getFollowersUri(filterHandle)]
+  });
+}
+
+async function announcePost(post, traceId) {
+  const ctx = federation.createContext(new URL(BASE_URL), undefined);
+  const activityId = new URL(
+    `/federation/activities/create-${post.id}-${Date.now()}`,
+    BASE_URL
+  );
+  const activity = await createActivity(ctx, post, activityId.pathname, traceId);
   const followers = followerRows(post.actor).length;
   event("activitypub", "delivery.start", {
     trace: traceId,
@@ -1446,13 +1571,12 @@ async function emitDeleteForPost(post, traceId) {
  */
 async function emitBoost(filterHandle, post, traceId) {
   const ctx = federation.createContext(new URL(BASE_URL), undefined);
-  const activity = new Announce({
-    id: new URL(`/federation/activities/boost-${filterHandle}-${post.id}-${Date.now()}`, BASE_URL),
-    actor: ctx.getActorUri(filterHandle),
-    object: new URL(`/posts/${post.id}`, BASE_URL),
-    tos: [PUBLIC_COLLECTION],
-    ccs: [ctx.getFollowersUri(filterHandle)]
-  });
+  const activity = boostActivity(
+    ctx,
+    filterHandle,
+    post,
+    `/federation/activities/boost-${filterHandle}-${post.id}-${Date.now()}`
+  );
   const result = await deliverToFollowers(filterHandle, activity, { traceId });
   event("activitypub", "echo.boost", {
     filter: filterHandle,
@@ -1722,6 +1846,13 @@ function createApp() {
     followerCount: (handle) => followerRows(handle).length
   }));
 
+  app.use("/api/fediverse", createFediverseRouter({
+    postStore,
+    postDir: POST_DIR,
+    baseUrl: BASE_URL,
+    actors: ACTORS
+  }));
+
   app.use("/api/ghostyles", createGhostylesRouter({
     directory: paths.GHOSTYLES_DIR,
     rateLimit: {
@@ -1802,6 +1933,8 @@ function createApp() {
     postDir: POST_DIR,
     baseUrl: BASE_URL,
     actors: [...ACTORS, ...FILTER_HANDLES],
+    contentActors: ACTORS,
+    postsServedBy,
     xml
   }));
 
