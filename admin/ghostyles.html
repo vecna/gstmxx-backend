@@ -2,63 +2,41 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex">
-  <title>Ghostmaxxing Ghostyles</title>
-  <style>
-    :root {
-      color-scheme: light dark;
-      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      background: #101114;
-      color: #f2f3f5;
-    }
-    body { margin: 0; padding: 24px; background: #101114; }
-    header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
-    h1 { font-size: 22px; margin: 0; }
-    h2 { font-size: 16px; margin: 0; word-break: break-all; }
-    a { color: #9ec1ff; }
-    .toolbar { display: flex; gap: 12px; align-items: center; }
-    button {
-      min-height: 36px; border: 1px solid #3a3e47; border-radius: 6px;
-      background: #191b20; color: #f2f3f5; padding: 0 12px; font: inherit; cursor: pointer;
-    }
-    button:disabled { cursor: wait; opacity: 0.55; }
-    #rule, #status { color: #aeb4c0; margin-bottom: 14px; line-height: 1.45; max-width: 70ch; }
-    #status { min-height: 20px; }
-    article {
-      display: grid; grid-template-columns: minmax(0, 320px) minmax(0, 1fr); gap: 14px;
-      border: 1px solid #30343c; border-radius: 8px; background: #17191f; padding: 12px; margin-bottom: 14px;
-    }
-    @media (max-width: 640px) { article { grid-template-columns: 1fr; } }
-    canvas { width: 100%; height: auto; border-radius: 6px; }
-    .meta { color: #aeb4c0; font-size: 13px; line-height: 1.45; margin: 6px 0 12px; word-break: break-word; }
-    pre { max-height: 220px; overflow: auto; font-size: 12px; background: #0b0c0f; padding: 8px; border-radius: 6px; }
-    .actions { display: flex; flex-wrap: wrap; gap: 8px; }
-    .approve { border-color: #2f7d46; background: #174927; }
-    .reject { border-color: #8b3434; background: #4f1d1d; }
-  </style>
+  <title>Ghostyles sent for a review | Ghostmaxxing</title>
+  <link rel="icon" type="image/svg+xml" href="/images/logo/mark-small-mono-ink.svg">
+  <link rel="stylesheet" href="/styles/styles.css">
+  <link rel="stylesheet" href="/api/admin/moderation.css">
 </head>
 <body>
-  <header>
-    <h1>Ghostyles sent for a review</h1>
-    <div class="toolbar">
-      <a href="/api/admin/">Uploads</a>
-      <a href="/api/admin/face-sets/">Face sets</a>
-      <button id="refresh" type="button">Refresh</button>
-    </div>
+  <header class="tool-bar tool-bar--sticky">
+    <a class="tool-bar__home" href="/" aria-label="Home"><img src="/images/logo/mark-small-ondark.svg" width="22" height="22" alt=""></a>
+    <h1 class="tool-bar__name">Moderation</h1>
+    <div class="tool-bar__state"><span id="status" role="status">Loading…</span></div>
+    <button id="refresh" type="button">Refresh</button>
   </header>
-  <p id="rule">
-    Accept a Ghostyle when its shapes are a makeup pattern. Reject it when the shapes draw a word, a symbol or an insult on the face.
-    The preview shows the pattern on the flat map of the face: the forehead is at the top, and the grey areas are the eyes.
-    An accepted Ghostyle is public in the list at once, and @ghostyles announces it on the Fediverse with this preview.
-  </p>
-  <div id="status">Loading…</div>
-  <main id="items" aria-live="polite"></main>
+  <main>
+    <nav aria-label="Administration">
+      <a href="/api/admin/">Media uploads</a>
+      <strong aria-current="page">Ghostyles</strong>
+      <a href="/api/admin/face-sets/">Face sets</a>
+      <a href="/api/admin/compose">Compose</a>
+    </nav>
+    <p id="rule">
+      Accept a Ghostyle if its shapes form a makeup pattern. Reject words, symbols and insults.
+      The preview shows the forehead at the top and the eyes in grey.
+      Accepted Ghostyles appear in the public list immediately. @ghostyles announces them on the Fediverse with the preview.
+    </p>
+    <p id="notice" role="status"></p>
+    <section id="items" aria-label="Ghostyles sent for a review"></section>
+  </main>
 
   <script type="module">
     const BASE = '/api/admin/ghostyles';
     const itemsEl = document.getElementById('items');
     const statusEl = document.getElementById('status');
+    const notice = document.getElementById('notice');
     const refreshEl = document.getElementById('refresh');
     const format = await import(BASE + '/format.mjs');
     // The UV map comes from the site files. Without them, the page shows the JSON only.
@@ -119,10 +97,10 @@
         const response = await fetch(`${BASE}/${item.submissionId}/${action}`, { method: 'POST', body: picture || undefined });
         const result = await response.json();
         if (!response.ok || !result.ok) throw new Error(result.message || 'HTTP ' + response.status);
-        statusEl.textContent = action === 'approve' ? published(result) : `Rejected: ${item.ghostyleId}`;
-        await load();
+        notice.textContent = action === 'approve' ? published(result) : `Rejected: ${item.ghostyleId}`;
+        await load(true);
       } catch (error) {
-        statusEl.textContent = error.message;
+        notice.textContent = error.message;
         buttons.forEach((button) => { button.disabled = false; });
       }
     }
@@ -131,11 +109,15 @@
       const article = document.createElement('article');
       const response = await fetch(`${BASE}/${item.submissionId}`);
       const full = await response.json();
+      const previewBox = document.createElement('div');
+      previewBox.className = 'preview';
       let ghostyle = null;
-      try { ghostyle = format.parseGhostyle(full.text); } catch (error) { article.append(text('p', error.message, 'meta')); }
+      try { ghostyle = format.parseGhostyle(full.text); } catch (error) { previewBox.append(text('p', error.message, 'meta')); }
       const canvas = ghostyle && uv ? preview(ghostyle) : null;
-      article.append(canvas || text('p', uv ? 'No preview.' : 'No preview: the site files are not on this server.', 'meta'));
+      if (ghostyle) previewBox.append(canvas || text('p', 'No preview. The site files are missing.', 'meta'));
+      article.append(previewBox);
       const body = document.createElement('div');
+      body.className = 'details';
       body.append(text('h2', item.ghostyleId));
       const generator = item.generator || {};
       const facts = [
@@ -163,7 +145,9 @@
       return article;
     }
 
-    async function load() {
+    async function load(keepStatus = false) {
+      if (!keepStatus) notice.textContent = '';
+      statusEl.textContent = 'Loading…';
       refreshEl.disabled = true;
       try {
         const response = await fetch(BASE + '/pending');
@@ -171,17 +155,16 @@
         if (!response.ok || !result.ok) throw new Error(result.message || 'HTTP ' + response.status);
         const articles = await Promise.all(result.pending.map(render));
         itemsEl.replaceChildren(...articles);
-        if (!statusEl.textContent || statusEl.textContent === 'Loading…') {
-          statusEl.textContent = result.pending.length ? `${result.pending.length} Ghostyles wait for a review.` : 'No Ghostyle waits for a review.';
-        }
+        statusEl.textContent = `${articles.length} pending`;
       } catch (error) {
-        statusEl.textContent = error.message;
+        statusEl.textContent = 'Load failed';
+        notice.textContent = error.message;
       } finally {
         refreshEl.disabled = false;
       }
     }
 
-    refreshEl.addEventListener('click', () => { statusEl.textContent = ''; void load(); });
+    refreshEl.addEventListener('click', () => load());
     void load();
   </script>
 </body>

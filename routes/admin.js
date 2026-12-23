@@ -176,6 +176,9 @@ function createAdminRouter(ctx) {
 
   router.get("/", (_req, res) => res.sendFile(ctx.adminHtmlPath));
 
+  router.get("/moderation.css", (_req, res) =>
+    res.sendFile(path.join(path.dirname(ctx.adminHtmlPath), "moderation.css")));
+
   function listUploads(req, res, status) {
     const kind = ["video", "clipboard"].includes(req.query.kind) ? req.query.kind : undefined;
     const channel = req.query.channel;

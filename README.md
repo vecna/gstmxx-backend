@@ -343,6 +343,7 @@ side by side.
 Basic Auth /api/admin
 ├── routes/admin.js
 │   ├── GET /api/admin/ -> admin/index.html
+│   ├── GET /api/admin/moderation.css -> admin/moderation.css
 │   ├── GET /api/admin/pending -> uploadStore.js -> data/uploads/*.json
 │   ├── GET /api/admin/approved -> uploadStore.js -> data/uploads/*.json
 │   ├── POST /api/admin/reopen/:id -> withdraw the post and restore pending media
@@ -362,7 +363,9 @@ Basic Auth /api/admin
 └── services/news.js -> services/preview.js
 ```
 
-The moderation UI lets reviewers edit captions and Ghostyle IDs before approval.
+Media uploads, Ghostyles and private research face sets have separate review
+queues. All three use the site styles and icons plus `admin/moderation.css`.
+The media queue lets reviewers edit captions and Ghostyle IDs before approval.
 Select **Approved** and **Withdraw for review** to return a published upload to
 the pending queue. A reviewer can then edit and publish it again or reject it.
 See [the moderation procedure](tutorials/operations.md) for storage and expiry. The
