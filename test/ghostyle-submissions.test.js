@@ -10,6 +10,9 @@ const { createGhostyleSubmissionsRouter } = require("../routes/ghostyle-submissi
 const { createAdminGhostylesRouter } = require("../routes/admin-ghostyles.js");
 const { createGhostylesRouter } = require("../routes/ghostyles.js");
 const submissions = require("../ghostyleSubmissionStore.js");
+const postStore = require("../postStore.js");
+const media = require("../services/media.js");
+const { announcementText, createGhostyleAnnouncer } = require("../services/ghostyleAnnouncement.js");
 
 const AUTH = { Authorization: `Basic ${Buffer.from("admin:secret").toString("base64")}` };
 
@@ -27,11 +30,16 @@ function ghostyle(id = "showroom-a1b2c3d4", extra = {}) {
   };
 }
 
-function fixture(t, { rate = { windowMs: 60_000, max: 100 }, site = null } = {}) {
+const BASE_URL = "https://ghostmaxxing.example";
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("pixels")]);
+
+function fixture(t, { rate = { windowMs: 60_000, max: 100 }, site = null, announce = async () => ({ ok: true, followers: 2, delivered: 2, failures: [] }) } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ghostyle-submissions-"));
   const directory = path.join(root, "submissions");
   const ghostylesDirectory = path.join(root, "ghostyles");
   fs.mkdirSync(ghostylesDirectory);
+  const postDir = path.join(root, "posts");
+  const approvedDir = path.join(root, "approved");
   const siteList = path.join(root, "ghostyles.json");
   if (site) fs.writeFileSync(siteList, site);
   const app = express();
@@ -42,6 +50,9 @@ function fixture(t, { rate = { windowMs: 60_000, max: 100 }, site = null } = {})
     ghostylesDirectory,
     siteList,
     htmlPath: path.join(__dirname, "..", "admin", "ghostyles.html"),
+    announceGhostyle: createGhostyleAnnouncer({
+      postStore, postDir, approvedDir, media, baseUrl: BASE_URL, announce, afterPublish: async (post) => [{ handle: "ghostyles-pictures", postId: post.id }]
+    }),
     adminUser: "admin",
     adminPass: "secret"
   }));
@@ -53,7 +64,7 @@ function fixture(t, { rate = { windowMs: 60_000, max: 100 }, site = null } = {})
   return new Promise((resolve) => {
     server.once("listening", () => {
       const base = `http://127.0.0.1:${server.address().port}`;
-      resolve({ base, directory, ghostylesDirectory });
+      resolve({ base, directory, ghostylesDirectory, postDir, approvedDir });
     });
   });
 }
@@ -173,7 +184,7 @@ test("a reviewer sees the Ghostyle, accepts it, and the list serves it", async (
 
   assert.equal((await fetch(`${base}/api/admin/ghostyles/pending`)).status, 401);
   const page = await fetch(`${base}/api/admin/ghostyles/`, { headers: AUTH });
-  assert.match(await page.text(), /Ghostyles from Ghostyle Showroom/);
+  assert.match(await page.text(), /Ghostyles sent for a review/);
   const format = await fetch(`${base}/api/admin/ghostyles/format.mjs`, { headers: AUTH });
   assert.match(format.headers.get("content-type"), /javascript/);
   assert.match(await format.text(), /export function validateGhostyle/);
@@ -185,6 +196,7 @@ test("a reviewer sees the Ghostyle, accepts it, and the list serves it", async (
     createdAt: pending.pending[0].createdAt,
     ghostyleId: "showroom-a1b2c3d4",
     generator: ghostyle().generator,
+    author: null,
     measured: ghostyle().measured,
     shapes: 1,
     bytes: Buffer.byteLength(submissions.read(directory, submissionId).text)
@@ -193,7 +205,10 @@ test("a reviewer sees the Ghostyle, accepts it, and the list serves it", async (
   assert.deepEqual(JSON.parse(one.text), ghostyle());
 
   const approved = await fetch(`${base}/api/admin/ghostyles/${submissionId}/approve`, { method: "POST", headers: AUTH });
-  assert.deepEqual(await approved.json(), { ok: true, id: "showroom-a1b2c3d4", url: "/api/ghostyles/showroom-a1b2c3d4/ghostyle.json" });
+  const result = await approved.json();
+  assert.equal(result.ok, true);
+  assert.equal(result.id, "showroom-a1b2c3d4");
+  assert.equal(result.url, "/api/ghostyles/showroom-a1b2c3d4/ghostyle.json");
   assert.deepEqual(submissions.list(directory), []);
   const list = await (await fetch(`${base}/api/ghostyles`)).json();
   assert.deepEqual(list.items, [{
@@ -223,4 +238,79 @@ test("a reviewer rejects a Ghostyle, and cannot publish a second Ghostyle with t
   assert.equal(conflict.status, 409);
   assert.equal(submissions.list(directory).length, 1);
   assert.equal((await fetch(`${base}/api/admin/ghostyles/not-an-id`, { headers: AUTH })).status, 404);
+});
+
+function approve(base, submissionId, picture, type = "image/png") {
+  return fetch(`${base}/api/admin/ghostyles/${submissionId}/approve`, {
+    method: "POST",
+    headers: picture ? { ...AUTH, "Content-Type": type } : AUTH,
+    body: picture
+  });
+}
+
+test("an accepted Ghostyle becomes a post of @ghostyles with the picture of the review page", async (t) => {
+  const announced = [];
+  const { base, postDir, approvedDir } = await fixture(t, {
+    announce: async (post) => { announced.push(post); return { ok: true, followers: 2, delivered: 2, failures: [] }; }
+  });
+  const made = { ...ghostyle("brush-crisp-cabin-23"), generator: { tool: "ghostyle-editor", method: "brush", parent: "panda" } };
+  const { submissionId } = await (await send(base, made)).json();
+  assert.deepEqual(postStore.list(postDir), [], "nothing is announced before the review");
+
+  const result = await (await approve(base, submissionId, PNG)).json();
+  const [post] = postStore.list(postDir);
+  assert.equal(post.actor, "ghostyles");
+  assert.equal(post.ghostyleId, "brush-crisp-cabin-23");
+  assert.equal(post.media, "pictures");
+  assert.equal(post.content, [
+    "New Ghostyle: brush-crisp-cabin-23",
+    "Made with Ghostyle Editor, from panda.",
+    "Try it on your face: https://ghostmaxxing.example/ghostyle-showroom.html?ghostyle=brush-crisp-cabin-23"
+  ].join("\n"));
+  assert.deepEqual(post.attachment, {
+    type: "Image",
+    url: "https://ghostmaxxing.example/clipboard/ghostyle-brush-crisp-cabin-23.png",
+    mediaType: "image/png",
+    name: "The pattern of the Ghostyle brush-crisp-cabin-23 on a flat map of the face"
+  });
+  assert.deepEqual(fs.readFileSync(path.join(approvedDir, "ghostyle-brush-crisp-cabin-23.png")), PNG);
+  assert.deepEqual(announced.map((item) => item.id), [post.id]);
+  assert.deepEqual(result.post, { id: post.id, url: `https://ghostmaxxing.example/posts/${post.id}` });
+  assert.equal(result.federation.delivered, 2);
+  assert.deepEqual(result.echoes, [{ handle: "ghostyles-pictures", postId: post.id }]);
+});
+
+test("an accepted Ghostyle without a picture has a post with text only", async (t) => {
+  const { base, postDir } = await fixture(t);
+  const { submissionId } = await (await send(base, ghostyle())).json();
+  assert.equal((await approve(base, submissionId)).status, 200);
+  const [post] = postStore.list(postDir);
+  assert.equal(post.attachment, undefined);
+  assert.match(post.content, /^New Ghostyle: showroom-a1b2c3d4\nMade with Ghostyle Showroom, from fuzz-six-thin-lines-1058\.\n/);
+  assert.doesNotMatch(post.content, /escape|threshold|100/);
+});
+
+test("a picture that is not a PNG stops the decision, and a failed announcement does not", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const { base, directory, ghostylesDirectory } = await fixture(t, { announce: async () => { throw new Error("no network"); } });
+  const { submissionId } = await (await send(base, ghostyle())).json();
+  const refused = await approve(base, submissionId, Buffer.from("<svg/>"));
+  assert.equal(refused.status, 400);
+  assert.equal(submissions.list(directory).length, 1);
+  assert.deepEqual(fs.readdirSync(ghostylesDirectory), []);
+
+  const accepted = await approve(base, submissionId, PNG);
+  assert.equal(accepted.status, 200);
+  const result = await accepted.json();
+  assert.equal(result.ok, true);
+  assert.equal(result.federation.ok, false);
+  assert.match(result.federation.error, /no network/);
+  assert.deepEqual(fs.readdirSync(ghostylesDirectory), ["showroom-a1b2c3d4.json"]);
+});
+
+test("the text of the announcement names the known tools only", () => {
+  const text = (generator) => announcementText({ id: "x-1", generator }, BASE_URL).split("\n");
+  assert.equal(text({ tool: "ghostyle-transfer" })[1], "Made with Ghostyle Transfer.");
+  assert.equal(text({ tool: "buy-now", parent: "panda" })[1], "Made from panda.");
+  assert.deepEqual(text({ tool: "hand" }).length, 2);
 });

@@ -3,7 +3,7 @@
 /**
  * @module routes/ghostyle-submissions
  *
- * Public intake of Ghostyles from Ghostyle Showroom:
+ * Public intake of Ghostyles from Ghostyle Showroom and Ghostyle Editor:
  *
  *  - `POST /api/ghostyle-submissions`  the body is one Ghostyle JSON object.
  *

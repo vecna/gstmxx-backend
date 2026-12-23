@@ -32,8 +32,8 @@ info:
     `<meta name="ghostmaxxing-api">` in `ghostyle-showroom.html`). It cannot be
     set from a link or a query parameter.
 
-    **Sending a Ghostyle.** A person can send a Ghostyle that they made from
-    another one in the Showroom. The body is the Ghostyle file and nothing else:
+    **Sending a Ghostyle.** A person can send a Ghostyle that they made in the
+    Showroom or in the Editor. The body is the Ghostyle file and nothing else:
     no picture, no face data, no identifier of the person. The Ghostyle waits
     for a review and is not in the list before a reviewer accepts it.
 

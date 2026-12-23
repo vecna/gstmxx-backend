@@ -30,7 +30,7 @@
       border: 1px solid #30343c; border-radius: 8px; background: #17191f; padding: 12px; margin-bottom: 14px;
     }
     @media (max-width: 640px) { article { grid-template-columns: 1fr; } }
-    canvas { width: 100%; height: auto; border-radius: 6px; background: #fff3d6; }
+    canvas { width: 100%; height: auto; border-radius: 6px; }
     .meta { color: #aeb4c0; font-size: 13px; line-height: 1.45; margin: 6px 0 12px; word-break: break-word; }
     pre { max-height: 220px; overflow: auto; font-size: 12px; background: #0b0c0f; padding: 8px; border-radius: 6px; }
     .actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -40,7 +40,7 @@
 </head>
 <body>
   <header>
-    <h1>Ghostyles from Ghostyle Showroom</h1>
+    <h1>Ghostyles sent for a review</h1>
     <div class="toolbar">
       <a href="/api/admin/">Uploads</a>
       <a href="/api/admin/face-sets/">Face sets</a>
@@ -50,7 +50,7 @@
   <p id="rule">
     Accept a Ghostyle when its shapes are a makeup pattern. Reject it when the shapes draw a word, a symbol or an insult on the face.
     The preview shows the pattern on the flat map of the face: the forehead is at the top, and the grey areas are the eyes.
-    An accepted Ghostyle is public in the list at once.
+    An accepted Ghostyle is public in the list at once, and @ghostyles announces it on the Fediverse with this preview.
   </p>
   <div id="status">Loading…</div>
   <main id="items" aria-live="polite"></main>
@@ -78,15 +78,17 @@
       return element;
     }
 
-    /** Paints the Ghostyle on the UV map, turned so that the forehead is at the top. */
+    /** Paints the Ghostyle on the UV map, turned so that the forehead is at the top. This picture is in the announcement. */
     function preview(ghostyle) {
-      const size = 512;
+      const size = 1024;
       const canvas = document.createElement('canvas');
       canvas.width = size;
       canvas.height = size;
       const ctx = canvas.getContext('2d');
       ctx.translate(0, size);
       ctx.scale(1, -1);
+      ctx.fillStyle = '#fff3d6';
+      ctx.fillRect(0, 0, size, size);
       ctx.fillStyle = '#d8c9a8';
       for (const loop of [RIGHT_EYE, LEFT_EYE]) {
         ctx.beginPath();
@@ -94,18 +96,28 @@
         ctx.fill();
       }
       ctx.fillStyle = '#b9a98a';
-      for (let index = 0; index < 468; index += 1) ctx.fillRect(uv[index][0] * size - 1, uv[index][1] * size - 1, 2, 2);
+      for (let index = 0; index < 468; index += 1) ctx.fillRect(uv[index][0] * size - 2, uv[index][1] * size - 2, 4, 4);
       format.paintGhostyle(ctx, ghostyle, uv, size);
       return canvas;
     }
 
-    async function act(item, action, buttons) {
+    /** The result of an accepted Ghostyle: the list, then the announcement. */
+    function published(result) {
+      const { federation } = result;
+      if (!result.post) return `Published: ${result.id}. The announcement failed: ${federation.error}`;
+      const post = `Published: ${result.id}. Announced by @ghostyles: ${result.post.url}`;
+      if (federation.ok) return `${post} (${federation.delivered} of ${federation.followers} followers)`;
+      return `${post}. The delivery to the followers failed: ${federation.error || federation.failures[0].error}`;
+    }
+
+    async function act(item, action, buttons, canvas) {
       buttons.forEach((button) => { button.disabled = true; });
       try {
-        const response = await fetch(`${BASE}/${item.submissionId}/${action}`, { method: 'POST' });
+        const picture = canvas && await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+        const response = await fetch(`${BASE}/${item.submissionId}/${action}`, { method: 'POST', body: picture || undefined });
         const result = await response.json();
         if (!response.ok || !result.ok) throw new Error(result.message || 'HTTP ' + response.status);
-        statusEl.textContent = action === 'approve' ? `Published: ${result.id}` : `Rejected: ${item.ghostyleId}`;
+        statusEl.textContent = action === 'approve' ? published(result) : `Rejected: ${item.ghostyleId}`;
         await load();
       } catch (error) {
         statusEl.textContent = error.message;
@@ -119,7 +131,8 @@
       const full = await response.json();
       let ghostyle = null;
       try { ghostyle = format.parseGhostyle(full.text); } catch (error) { article.append(text('p', error.message, 'meta')); }
-      article.append(ghostyle && uv ? preview(ghostyle) : text('p', uv ? 'No preview.' : 'No preview: the site files are not on this server.', 'meta'));
+      const canvas = ghostyle && uv ? preview(ghostyle) : null;
+      article.append(canvas || text('p', uv ? 'No preview.' : 'No preview: the site files are not on this server.', 'meta'));
       const body = document.createElement('div');
       body.append(text('h2', item.ghostyleId));
       const generator = item.generator || {};
@@ -128,6 +141,7 @@
         `Made with ${generator.tool || '?'}${generator.method ? ', ' + generator.method : ''}${generator.parent ? ', from ' + generator.parent : ''}`,
         `${item.shapes} shapes, ${item.bytes} bytes`,
       ];
+      if (item.author) facts.push(`Author, public in the list: ${item.author}`);
       if (item.measured && Number.isFinite(item.measured.escape_rate)) {
         facts.push(`Measured by ${item.measured.tool || '?'}: not matched in ${Math.round(item.measured.escape_rate * 100)}% of the images`);
       }
@@ -136,10 +150,10 @@
       details.append(text('summary', 'JSON'), text('pre', full.text || ''));
       const actions = document.createElement('div');
       actions.className = 'actions';
-      const approve = text('button', 'Accept and publish', 'approve');
+      const approve = text('button', 'Accept, publish and announce', 'approve');
       const reject = text('button', 'Reject', 'reject');
       approve.type = reject.type = 'button';
-      approve.addEventListener('click', () => act(item, 'approve', [approve, reject]));
+      approve.addEventListener('click', () => act(item, 'approve', [approve, reject], canvas));
       reject.addEventListener('click', () => act(item, 'reject', [approve, reject]));
       actions.append(approve, reject);
       body.append(details, actions);

@@ -50,6 +50,7 @@ const uploadStore = require("./uploadStore.js");
 const fuzzerResultStore = require("./fuzzerResultStore.js");
 const paths = require("./paths.js");
 const media = require("./services/media.js");
+const { createGhostyleAnnouncer } = require("./services/ghostyleAnnouncement.js");
 const video = require("./services/video.js");
 const validation = require("./services/videoValidation.js");
 const { startStaleUploadCleanup } = require("./services/cleanup.js");
@@ -71,6 +72,7 @@ const { createGhostyleSubmissionsRouter } = require("./routes/ghostyle-submissio
 const { createAdminGhostylesRouter } = require("./routes/admin-ghostyles.js");
 const { createProfileStore } = require("./profileStore.js");
 const originLib = require("./lib/origin.js");
+const { autolink } = require("./lib/autolink.js");
 const news = require("./services/news.js");
 const xml = require("./services/xml.js");
 const preview = require("./services/preview.js");
@@ -1077,7 +1079,7 @@ function escapeHtml(value) {
 }
 
 function renderContent(post) {
-  const body = `<p>${escapeHtml(post.content).replaceAll("\n", "<br>")}</p>`;
+  const body = `<p>${autolink(post.content, escapeHtml).replaceAll("\n", "<br>")}</p>`;
   if (!post.quoteUrl) return body;
   const quoteUrl = escapeHtml(post.quoteUrl);
   return `${body}<p class="quote-inline">RE: <a href="${quoteUrl}">${quoteUrl}</a></p>`;
@@ -1761,6 +1763,15 @@ function createApp() {
     ghostylesDirectory: paths.GHOSTYLES_DIR,
     siteList: SITE_GHOSTYLES_LIST,
     htmlPath: path.join(__dirname, "admin", "ghostyles.html"),
+    announceGhostyle: createGhostyleAnnouncer({
+      postStore,
+      postDir: POST_DIR,
+      approvedDir: paths.STORAGE_APPROVED_DIR,
+      media,
+      baseUrl: BASE_URL,
+      announce: safeAnnounce,
+      afterPublish: deliverEchoes
+    }),
     adminUser: ADMIN_USER,
     adminPass: ADMIN_PASS
   }));

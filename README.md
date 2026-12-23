@@ -72,6 +72,7 @@ npm start / npm run dev / npm run debug
     ├── routes/admin-ghostyles.js
     │   ├── admin/ghostyles.html
     │   ├── ghostyleSubmissionStore.js
+    │   ├── services/ghostyleAnnouncement.js -> postStore.js
     │   └── lib/ghostyle-format.mjs
     ├── services/cleanup.js -> services/media.js
     ├── services/likes.js
@@ -294,11 +295,13 @@ you publish a file, check it in a ghostmaxxing checkout with
 format stops the list with an error. The list is empty when the directory has
 no `.json` file. Include the entire `data/ghostyles/` directory in backups.
 
-### Ghostyles sent from Ghostyle Showroom
+### Ghostyles sent for a review
 
 In Ghostyle Showroom a person can make a Ghostyle from another one (less paint,
-other colours) and send it with `POST /api/ghostyle-submissions`. The body is
-the Ghostyle file: no picture, no face data and no identifier of the person.
+other colours). In Ghostyle Editor a person can draw one, or change its colours
+and its JSON text. The two tools send it with `POST /api/ghostyle-submissions`.
+The body is the Ghostyle file: no picture, no face data and no identifier of the
+person. A Ghostyle from the Editor can have an `author` that the person wrote.
 The server checks it with `lib/ghostyle-format.mjs`, a copy of
 `lab-js/ghostyle-format.mjs` of the ghostmaxxing repository, and keeps it in
 `data/ghostyle-submissions/`. Nothing is public before a reviewer accepts it.
@@ -307,17 +310,27 @@ The id is the name of the file, and there is no database: the files are the
 record. An id is thus unique in the published Ghostyles, in the review queue
 and in the Ghostyles that the site includes (`ghostyles.json`, only if the site
 files are installed). The server refuses an id that another Ghostyle has with
-409 `id_in_use`, and Ghostyle Showroom sends the Ghostyle again with another
+409 `id_in_use`, and the tool sends the Ghostyle again with another
 number. The same file sent two times gives the same `submissionId`. The ids
 that the tools make are described in the guide "Write a Ghostyle".
 
 Review the Ghostyles at `/api/admin/ghostyles/`, with the moderation login.
 The page draws each Ghostyle on the flat map of the face, if the site files
-are installed (`/data/face_canonical_uv.json`). **Accept and publish** writes
-`data/ghostyles/<id>.json`, and the list serves it at once. **Reject** removes
-the file. The server keeps at most 200 Ghostyles for a review. The per-IP
+are installed (`/data/face_canonical_uv.json`). **Accept, publish and announce**
+writes `data/ghostyles/<id>.json`, and the list serves it at once. **Reject**
+removes the file. The server keeps at most 200 Ghostyles for a review. The per-IP
 limit is `GSTMXX_GHOSTYLE_SUBMIT_RATE_WINDOW_MS` (default one hour) and
 `GSTMXX_GHOSTYLE_SUBMIT_RATE_MAX` (default 10).
+
+An accepted Ghostyle becomes a post of `@ghostyles` (`services/ghostyleAnnouncement.js`):
+its id, the tool that made it and a link that opens it in Ghostyle Showroom. The
+server cannot paint a Ghostyle, so the review page sends the preview as a PNG
+with the decision. The picture goes to `storage/approved/ghostyle-<id>.png`, and
+the `ghostyles-pictures` filter re-shares the post. Without the site files there
+is no preview, and the post has text only. The post does not have the measured
+result: the browser of the person wrote it, and the server did not check it. A
+problem of the delivery does not change the publication. The review page shows
+the problem, and `POST /api/posts/<post id>/announce` sends the post again.
 
 When the format changes in the ghostmaxxing repository, copy
 `lab-js/ghostyle-format.mjs` to `lib/ghostyle-format.mjs` again. A test of the
