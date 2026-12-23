@@ -97,6 +97,16 @@ test("a valid Ghostyle waits for a review and is not public yet", async (t) => {
   assert.deepEqual(list.items, []);
 });
 
+test("a Ghostyle with an eraser from Ghostyle Editor waits for a reviewer", async (t) => {
+  const { base, directory } = await fixture(t);
+  const erased = ghostyle("brush-early-koala-77");
+  erased.shapes.push({ points: [101, 187], stroke: "#000000", lineWidth: 4, globalCompositeOperation: "destination-out" });
+  const response = await send(base, erased);
+  assert.equal(response.status, 202);
+  const { submissionId } = await response.json();
+  assert.deepEqual(JSON.parse(submissions.read(directory, submissionId).text), erased);
+});
+
 test("an invalid Ghostyle is refused with the problems of the format", async (t) => {
   const { base, directory } = await fixture(t);
   const response = await send(base, { ...ghostyle(), description: "A name", shapes: [{ points: [1, 2], fill: "redd" }] });
