@@ -956,6 +956,126 @@
         "responses": { "200": { "description": "Removed." }, "401": { "description": "Authentication required." }, "404": { "description": "Submission not found." } }
       }
     },
+    "/api/fediverse": {
+      "get": {
+        "tags": [
+          "Posts"
+        ],
+        "summary": "List the content actors with their three most recent posts",
+        "description": "The preview of `fediverse.html`. The filter actors are not in the list.",
+        "responses": {
+          "200": {
+            "description": "The content actors. This public read-only route permits cross-origin reads.",
+            "headers": {
+              "Access-Control-Allow-Origin": {
+                "schema": {
+                  "type": "string",
+                  "const": "*"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "accounts"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "accounts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "handle",
+                          "address",
+                          "actorUrl",
+                          "posts",
+                          "items"
+                        ],
+                        "properties": {
+                          "handle": {
+                            "$ref": "#/components/schemas/RawActor"
+                          },
+                          "address": {
+                            "type": "string"
+                          },
+                          "actorUrl": {
+                            "$ref": "#/components/schemas/Url"
+                          },
+                          "posts": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "items": {
+                            "type": "array",
+                            "maxItems": 3,
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "id",
+                                "url",
+                                "createdAt",
+                                "title",
+                                "media"
+                              ],
+                              "properties": {
+                                "id": {
+                                  "$ref": "#/components/schemas/Uuid"
+                                },
+                                "url": {
+                                  "$ref": "#/components/schemas/Url"
+                                },
+                                "createdAt": {
+                                  "$ref": "#/components/schemas/IsoDateTime"
+                                },
+                                "title": {
+                                  "type": "string",
+                                  "maxLength": 120
+                                },
+                                "media": {
+                                  "type": [
+                                    "object",
+                                    "null"
+                                  ],
+                                  "properties": {
+                                    "type": {
+                                      "type": "string",
+                                      "enum": [
+                                        "image",
+                                        "video"
+                                      ]
+                                    },
+                                    "thumbnailUrl": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "alt": {
+                                      "type": "string"
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/gallery": {
       "get": {
         "tags": ["Posts"],
@@ -1327,7 +1447,7 @@
               "type": "string",
               "pattern": "^[A-Za-z0-9-]+\\.xml$"
             },
-            "description": "Feed filename, for example `all.xml`, `news.xml`, or an enabled filter such as `ghostyles-daily.xml`."
+            "description": "Feed filename, for example `all.xml` (the content actors, without the filter actors), `news.xml`, or an enabled filter such as `ghostyles-daily.xml`."
           }
         ],
         "responses": {
@@ -1457,6 +1577,74 @@
             }
           },
           "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/federation/actors/{handle}/outbox": {
+      "get": {
+        "tags": [
+          "Federation"
+        ],
+        "summary": "Serve an actor outbox",
+        "description": "`totalItems` counts all the posts. `orderedItems` has the 20 most recent ones, with no pages.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ServableActorHandle"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ActivityPub outbox collection.",
+            "content": {
+              "application/activity+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityPubCollection"
+                }
+              },
+              "application/ld+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityPubCollection"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/federation/actors/{handle}/featured": {
+      "get": {
+        "tags": [
+          "Federation"
+        ],
+        "summary": "Serve the featured posts of an actor",
+        "description": "The three most recent posts of the actor. Mastodon shows them as pinned posts. Empty for an echo filter.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ServableActorHandle"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ActivityPub collection of Note objects.",
+            "content": {
+              "application/activity+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityPubCollection"
+                }
+              },
+              "application/ld+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityPubCollection"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
         }
       }
     },

@@ -64,6 +64,7 @@ npm start / npm run dev / npm run debug
     │   └── services/news.js -> services/preview.js
     ├── routes/feeds.js -> services/xml.js
     ├── routes/latest.js -> services/news.js
+    ├── routes/fediverse.js -> services/news.js
     ├── routes/fuzzer-results.js -> fuzzerResultStore.js
     ├── routes/ghostyles.js -> ghostyleStore.js
     ├── routes/ghostyle-submissions.js
@@ -419,6 +420,24 @@ filter boosts approved Ghostyles video posts.
 
 See [Simulate the video channels](TESTING.md#simulate-the-video-channels).
 
+## What a person sees before they follow
+
+| Route | Reader | Content |
+| --- | --- | --- |
+| `GET /api/fediverse` | `fediverse.html` of the site | The content actors with their number of posts and their three most recent posts. |
+| `/federation/actors/<handle>` | The server of the person | The profile. With no stored profile: a biography, a link to `fediverse.html#<handle>` and the icon of the site, if the site files are installed. |
+| `/federation/actors/<handle>/outbox` | The server of the person | The number of posts, and the 20 most recent activities. |
+| `/federation/actors/<handle>/featured` | The server of the person | The three most recent posts, the same as in `fediverse.html`. |
+
+Mastodon does not copy the old posts of an account that nobody on the server
+follows. It reads only the number of posts from `outbox`, and it copies the
+posts of `featured`, which it shows as pinned. It reads them again when it
+refreshes the profile. `npm run profile -- --publish` sends the profile to the
+servers of the followers.
+
+The two collections have no pages: the nginx cache key of `/federation/actors/`
+does not have the query string.
+
 ## Feeds, previews, likes, and filters
 
 ```text
@@ -442,6 +461,9 @@ reader or fediverse request
 Feeds are generated from post records, previews render shareable HTML for the
 same post URLs, likes update stored post counts, and filter actors use
 `lib/digest.js` plus `digestStore.js` to track echo and digest state.
+`/feed/all.xml` has the posts of the content actors only: a digest repeats a post
+that the feed already has. The feed of an echo filter has the posts that the
+filter repeats.
 
 ## Configuration and deployment
 
@@ -488,6 +510,7 @@ npm test
     ├── test/filters.digest.test.js -> server.js
     ├── test/compose.test.js -> server.js
     ├── test/latest.test.js -> server.js
+    ├── test/fediverse.test.js -> server.js
     ├── test/uploadStore.test.js -> uploadStore.js
     ├── test/postStore.test.js -> postStore.js
     ├── test/digest.test.js -> lib/digest.js
