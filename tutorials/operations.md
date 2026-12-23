@@ -23,7 +23,8 @@ as plain Markdown.
   Ghostyle list, entry, and file endpoints.
 - **`GSTMXX_GHOSTYLE_SUBMIT_RATE_WINDOW_MS`** (default `3600000` = 1 hour) and
   **`GSTMXX_GHOSTYLE_SUBMIT_RATE_MAX`** (default `10`) — per-IP limit on
-  `POST /api/ghostyle-submissions`, the Ghostyles sent from Ghostyle Showroom.
+  `POST /api/ghostyle-submissions`, the Ghostyles sent from Ghostyle Showroom
+  and Ghostyle Editor.
 - **`GSTMXX_STORAGE_DIR`** (default `./storage`) — media.
 - **`LAB_CLIENT_INTERFACE_DIR`** / **`GSTMXX_CLIENT_INTERFACE_DIR`** — optional
   path to the built static client, served as a top-priority layer for
@@ -103,8 +104,8 @@ Back up, treated as **secrets** where noted:
   - `data/fedify-kv.json` — federation KV (inbox dedup, delivery queue).
   - `data/digests.json` — per-filter digest state.
   - `data/ghostyles/` — the published Ghostyles, one JSON file for each.
-  - `data/ghostyle-submissions/` — Ghostyles sent from Ghostyle Showroom that
-    wait for a review.
+  - `data/ghostyle-submissions/` — Ghostyles sent from Ghostyle Showroom and
+    Ghostyle Editor that wait for a review.
 - **`storage/approved/`** and **`storage/thumbnails/`** — published media.
 
 - **`data/face-sets/`** — the ledger of the face sets given for research.
@@ -153,11 +154,14 @@ Do **not** back up:
    CORS headers because the files may be read from a mirrored site. A
    Ghostyle is data: the client parses and checks it and runs no code from
    it.
-8. **Ghostyles from Ghostyle Showroom.** A person can send a Ghostyle that
-   they made from another one. Review them at `/api/admin/ghostyles/` with
-   the moderation login. **Accept and publish** writes
-   `data/ghostyles/<id>.json`; **Reject** removes the Ghostyle. Reject a
-   Ghostyle whose shapes draw a word, a symbol or an insult on the face.
+8. **Ghostyles sent for a review.** A person can send a Ghostyle that they
+   made in Ghostyle Showroom or in Ghostyle Editor. Review them at
+   `/api/admin/ghostyles/` with the moderation login. **Accept, publish and
+   announce** writes `data/ghostyles/<id>.json` and publishes a post of
+   `@ghostyles`; **Reject** removes the Ghostyle. Reject a Ghostyle whose
+   shapes draw a word, a symbol or an insult on the face. If the delivery to
+   the followers fails, the post stays: send it again with
+   `POST /api/posts/<post id>/announce`.
 
 ## Upgrade to the JSON Ghostyles
 

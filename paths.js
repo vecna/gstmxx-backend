@@ -42,7 +42,7 @@ const FACE_SETS_DIR = path.join(DATA_DIR, "face-sets");
 /** Published Ghostyles: one `<id>.json` file each. */
 const GHOSTYLES_DIR = path.join(DATA_DIR, "ghostyles");
 
-/** Ghostyles sent from Ghostyle Showroom that wait for a review. */
+/** Ghostyles sent from Ghostyle Showroom and Ghostyle Editor that wait for a review. */
 const GHOSTYLE_SUBMISSIONS_DIR = path.join(DATA_DIR, "ghostyle-submissions");
 
 /** Media root. @type {string} */

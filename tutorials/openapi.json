@@ -812,7 +812,7 @@
     "/api/admin/ghostyles/": {
       "get": {
         "tags": ["Admin"],
-        "summary": "Review page for the Ghostyles sent from Ghostyle Showroom",
+        "summary": "Review page for the Ghostyles sent from Ghostyle Showroom and Ghostyle Editor",
         "security": [{ "adminBasic": [] }],
         "responses": { "200": { "description": "HTML page." }, "401": { "description": "Authentication required." } }
       }
@@ -832,7 +832,7 @@
         "security": [{ "adminBasic": [] }],
         "responses": {
           "200": {
-            "description": "Pending Ghostyles: submission id, time, Ghostyle id, generator, measured, number of shapes and size.",
+            "description": "Pending Ghostyles: submission id, time, Ghostyle id, generator, author, measured, number of shapes and size.",
             "content": { "application/json": { "schema": { "type": "object", "properties": { "ok": { "const": true }, "pending": { "type": "array", "items": { "type": "object" } } } } } }
           },
           "401": { "description": "Authentication required." }
@@ -851,11 +851,17 @@
     "/api/admin/ghostyles/{submissionId}/approve": {
       "post": {
         "tags": ["Admin"],
-        "summary": "Accept a Ghostyle: write data/ghostyles/<id>.json, so the list serves it",
+        "summary": "Accept a Ghostyle: write data/ghostyles/<id>.json, so the list serves it, and announce it as @ghostyles",
         "security": [{ "adminBasic": [] }],
         "parameters": [{ "$ref": "#/components/parameters/GhostyleSubmissionId" }],
+        "requestBody": {
+          "required": false,
+          "description": "Picture of the pattern for the announcement. Without it, the announcement has text only.",
+          "content": { "image/png": { "schema": { "type": "string", "contentMediaType": "image/png" } } }
+        },
         "responses": {
-          "200": { "description": "Published. The answer has the id and the URL of the file." },
+          "200": { "description": "Published. The answer has the id and the URL of the file, the post of @ghostyles and the delivery reports (federation, echoes). A failed delivery does not change the publication." },
+          "400": { "description": "The picture is not a PNG file. Nothing changed." },
           "401": { "description": "Authentication required." },
           "404": { "description": "Submission not found." },
           "409": { "description": "A published Ghostyle, or a Ghostyle of the site, has this id. Nothing changed." },
@@ -1003,7 +1009,7 @@
       "post": {
         "tags": ["Ghostyles"],
         "summary": "Send a Ghostyle for a review",
-        "description": "Ghostyle Showroom sends a Ghostyle that the person made from another one. The body is the Ghostyle itself. The server checks it with lib/ghostyle-format.mjs, a copy of lab-js/ghostyle-format.mjs of the ghostmaxxing repository, and keeps it until a reviewer accepts or rejects it. The request has no picture and no face data. Nothing is public before a reviewer accepts it.",
+        "description": "Ghostyle Showroom and Ghostyle Editor send a Ghostyle that the person made. The body is the Ghostyle itself. The server checks it with lib/ghostyle-format.mjs, a copy of lab-js/ghostyle-format.mjs of the ghostmaxxing repository, and keeps it until a reviewer accepts or rejects it. The request has no picture and no face data. Nothing is public before a reviewer accepts it.",
         "requestBody": {
           "required": true,
           "content": {

@@ -13,6 +13,8 @@
  * so a cached HTML page can show a removal notice after deletion.
  */
 
+const { autolink } = require("../lib/autolink.js");
+
 /**
  * Escape a value for HTML text/attribute contexts.
  * @param {*} value
@@ -139,7 +141,7 @@ function renderPostPage(post, options) {
       ${post.title ? `<h1>${escapeHtml(post.title)}</h1>` : ""}
       ${post.subtitle ? `<p class="deck">${escapeHtml(post.subtitle)}</p>` : ""}
       ${mediaBlock}
-      <p>${escapeHtml(post.content)}</p>
+      <p>${autolink(post.content, escapeHtml)}</p>
       <section class="social" aria-labelledby="social-title">
         <h2 id="social-title">Share this result</h2>
         <p class="social__counts">${likes} ${likes === 1 ? "like" : "likes"} known to this server</p>

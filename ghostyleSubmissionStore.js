@@ -1,7 +1,8 @@
 "use strict";
 
 /**
- * Ghostyles sent from Ghostyle Showroom that wait for a review.
+ * Ghostyles sent from Ghostyle Showroom and Ghostyle Editor that wait for a
+ * review.
  *
  * Each submission is one file, `<submissionId>.json`, in the submission
  * directory (`data/ghostyle-submissions/`). The file holds the Ghostyle text,
@@ -9,8 +10,9 @@
  * layout of that module, and the time of arrival. A submission has no data
  * about the person who sent it.
  *
- * A reviewer accepts a submission: its text becomes `data/ghostyles/<id>.json`
- * and the list API serves it. Or the reviewer rejects it: the file is removed.
+ * A reviewer accepts a submission: its text becomes `data/ghostyles/<id>.json`,
+ * the list API serves it and `@ghostyles` announces it. Or the reviewer rejects
+ * it: the file is removed.
  */
 
 const crypto = require("node:crypto");

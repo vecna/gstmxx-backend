@@ -7,7 +7,8 @@
  * method), author, creation date and measurements. The format is defined in
  * the ghostmaxxing repository, `lab-js/ghostyle-format.mjs`, and
  * `lib/ghostyle-format.mjs` is a copy of it. A Ghostyle sent from Ghostyle
- * Showroom gets here when a reviewer accepts it (routes/admin-ghostyles.js).
+ * Showroom or Ghostyle Editor gets here when a reviewer accepts it
+ * (routes/admin-ghostyles.js).
  * This store checks the fields that the API serves and the size of the file.
  */
 
