@@ -501,17 +501,77 @@
         }
       }
     },
+    "/api/admin/approved": {
+      "get": {
+        "tags": ["Admin"],
+        "summary": "List published uploads with their current post IDs and media URLs",
+        "security": [{ "adminBasic": [] }],
+        "parameters": [
+          { "name": "kind", "in": "query", "schema": { "$ref": "#/components/schemas/UploadKind" } },
+          { "name": "channel", "in": "query", "schema": { "$ref": "#/components/schemas/VideoUploadChannel" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Approved uploads, newest submissions first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["ok", "approved"],
+                  "properties": {
+                    "ok": { "const": true },
+                    "approved": { "type": "array", "items": { "$ref": "#/components/schemas/ApprovedUpload" } }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/BasicAuthRequired" }
+        }
+      }
+    },
+    "/api/admin/reopen/{id}": {
+      "post": {
+        "tags": ["Admin"],
+        "summary": "Withdraw the current post, request federated deletion and return the upload to review",
+        "security": [{ "adminBasic": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/UploadId" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["postId"],
+                "properties": { "postId": { "type": ["string", "null"] } }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The upload is pending. Check federation for delivery errors.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MessageResponse" } } }
+          },
+          "401": { "$ref": "#/components/responses/BasicAuthRequired" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "description": "Another review is in progress or the post ID has changed." },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
     "/api/admin/media/{id}": {
       "get": {
         "tags": ["Admin"],
-        "summary": "Preview raw pending media",
+        "summary": "Preview pending media, including withdrawn uploads",
         "security": [{ "adminBasic": [] }],
         "parameters": [
           { "$ref": "#/components/parameters/UploadId" }
         ],
         "responses": {
           "200": {
-            "description": "Pending raw media file.",
+            "description": "The original pending file or a withdrawn processed file.",
             "content": {
               "video/mp4": { "schema": { "type": "string", "contentEncoding": "base64" } },
               "video/webm": { "schema": { "type": "string", "contentEncoding": "base64" } },
@@ -529,6 +589,21 @@
       "post": {
         "tags": ["Admin"],
         "summary": "Approve a pending upload",
+        "requestBody": {
+          "description": "Optional edits. Omit a field to keep its value or send an empty string to clear it. Makeup videos cannot have a Ghostyle ID.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "userNote": { "type": "string", "maxLength": 500 },
+                  "ghostyleId": { "type": "string", "pattern": "^([a-z0-9][a-z0-9-]{1,62}[a-z0-9])?$" }
+                }
+              }
+            }
+          }
+        },
         "security": [{ "adminBasic": [] }],
         "parameters": [
           { "$ref": "#/components/parameters/UploadId" }
@@ -542,6 +617,8 @@
               }
             }
           },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "409": { "description": "The upload is under review or no longer pending." },
           "401": { "$ref": "#/components/responses/BasicAuthRequired" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "500": { "$ref": "#/components/responses/InternalError" }
@@ -565,6 +642,7 @@
               }
             }
           },
+          "409": { "description": "Another review is in progress." },
           "401": { "$ref": "#/components/responses/BasicAuthRequired" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "500": { "$ref": "#/components/responses/InternalError" }
@@ -2046,7 +2124,7 @@
         },
         "additionalProperties": false
       },
-      "PendingUpload": {
+      "ReviewUpload": {
         "type": "object",
         "required": ["id", "kind", "channel", "consentVersion", "createdAt", "mediaUrl"],
         "properties": {
@@ -2062,8 +2140,21 @@
           "userNote": { "type": ["string", "null"] },
           "createdAt": { "$ref": "#/components/schemas/IsoDateTime" },
           "mediaUrl": { "type": "string" }
+        }
+      },
+      "PendingUpload": {
+        "$ref": "#/components/schemas/ReviewUpload",
+        "unevaluatedProperties": false
+      },
+      "ApprovedUpload": {
+        "$ref": "#/components/schemas/ReviewUpload",
+        "required": ["postId", "moderatedAt"],
+        "properties": {
+          "postId": { "type": ["string", "null"] },
+          "thumbnailUrl": { "type": ["string", "null"] },
+          "moderatedAt": { "type": ["string", "null"], "format": "date-time" }
         },
-        "additionalProperties": false
+        "unevaluatedProperties": false
       },
       "PendingUploadsResponse": {
         "type": "object",

@@ -24,7 +24,7 @@
  *
  * ## Lifecycle
  * ```
- * pending ──approve──▶ approved ──delete(token)──▶ deleted
+ * pending ◀─review──▶ approved ──delete(token)──▶ deleted
  *    │                    ▲
  *    ├──reject──▶ rejected │
  *    └──findStale/markDeleted──▶ deleted
@@ -260,6 +260,8 @@ function create(uploadsDirectory, fields, traceId) {
  * @param {string} uploadId
  * @param {Object} result
  * @param {string} result.filename - Approved media filename.
+ * @param {string|null} [result.userNote] - Reviewed text.
+ * @param {string|null} [result.ghostyleId] - Reviewed design id.
  * @param {?string} [result.thumbnailFilename]
  * @param {?string} [result.postId]
  * @param {(string|number|Date)} [result.now]
@@ -268,10 +270,22 @@ function create(uploadsDirectory, fields, traceId) {
  */
 function approve(uploadsDirectory, uploadId, result, traceId) {
   return transition(uploadsDirectory, uploadId, "pending", "approved", (record) => {
+    record.channel = videoChannel(record);
+    if (result.userNote !== undefined) record.userNote = result.userNote;
+    if (result.ghostyleId !== undefined) record.ghostyleId = result.ghostyleId;
     record.filename = result.filename;
     record.thumbnailFilename = result.thumbnailFilename || null;
     record.postId = result.postId || null;
     record.moderatedAt = toIso(result.now) || new Date().toISOString();
+  }, traceId);
+}
+
+/** Reopen a reviewed upload. Keep its receipt and the names of the normalized files. */
+function reopen(uploadsDirectory, uploadId, traceId) {
+  return transition(uploadsDirectory, uploadId, "approved", "pending", (record) => {
+    record.postId = null;
+    record.reopenedAt = new Date().toISOString();
+    record.moderatedAt = null;
   }, traceId);
 }
 
@@ -331,7 +345,7 @@ function findStale(uploadsDirectory, options = {}, traceId) {
   const nowMs = options.now ? new Date(options.now).getTime() : Date.now();
   const cutoff = nowMs - staleDays * 24 * 60 * 60 * 1000;
   return listByStatus(uploadsDirectory, "pending", {}, traceId).filter((r) => {
-    const at = Date.parse(r.createdAt);
+    const at = Date.parse(r.reopenedAt || r.createdAt);
     return Number.isFinite(at) && at < cutoff;
   });
 }
@@ -397,6 +411,7 @@ module.exports = {
   listPending,
   create,
   approve,
+  reopen,
   reject,
   markDeleted,
   findStale,

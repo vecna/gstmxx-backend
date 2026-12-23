@@ -98,10 +98,67 @@ test("rejects invalid or conflicting video channel values", async () => {
 });
 
 test("moderation is behind Basic Auth", async () => {
+  assert.equal((await fetch(`${base}/api/admin/approved`)).status, 401);
+  assert.equal((await fetch(`${base}/api/admin/reopen/id`, { method: "POST" })).status, 401);
   const noAuth = await fetch(`${base}/api/admin/pending`);
   assert.equal(noAuth.status, 401);
   const withAuth = await fetch(`${base}/api/admin/pending`, { headers: { Authorization: adminHeader } });
   assert.equal(withAuth.status, 200);
+});
+
+test("review text, withdraw a video, publish again and honor the original receipt", async () => {
+  const { uploadId, deleteToken } = (await uploadVideo("Original")).body;
+  const headers = { Authorization: adminHeader, "Content-Type": "application/json" };
+  const act = (action, body) => fetch(`${base}/api/admin/${action}/${uploadId}`, {
+    method: "POST", headers, body: JSON.stringify(body)
+  });
+  const list = async status => (await (await fetch(`${base}/api/admin/${status}`, { headers })).json())[status];
+  const ledger = path.join(dataDir, "uploads", uploadId + ".json");
+  const record = JSON.parse(fs.readFileSync(ledger, "utf8"));
+  delete record.channel;
+  record.createdAt = "2020-01-01T00:00:00.000Z";
+  fs.writeFileSync(ledger, JSON.stringify(record));
+  for (const invalid of [{ userNote: 1 }, { userNote: "a".repeat(501) }, { ghostyleId: "../test" }, { consentVersion: "changed" }]) {
+    assert.equal((await act("approve", invalid)).status, 400);
+  }
+  const result = await act("approve", { userNote: " Reviewed caption ", ghostyleId: "" });
+  assert.equal(result.status, 200);
+  const { post, thumbnail, media } = await result.json();
+  const approved = (await list("approved")).find(item => item.id === uploadId);
+  assert.equal(approved.channel, "ghostyles");
+  assert.equal(approved.userNote, "Reviewed caption");
+  assert.equal(approved.ghostyleId, null);
+  assert.equal(approved.postId, post.id);
+  assert.equal(approved.mediaUrl, "/videos/" + media);
+  assert.equal("deleteToken" in approved, false);
+  const response = await fetch(post.url, { headers: { Accept: "application/activity+json" } });
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  const note = await response.json();
+  assert.match(note.content, /Reviewed caption/);
+  assert.equal([].concat(note.attachment)[0].name, "Reviewed caption");
+  assert.equal((await act("reopen", { postId: "stale" })).status, 409);
+  assert.equal((await act("reopen", { postId: post.id })).status, 200);
+  assert.equal((await act("reopen", { postId: post.id })).status, 404);
+  for (const url of [post.url, base + approved.mediaUrl, base + "/thumbnails/" + thumbnail, base + "/api/posts/" + post.id]) {
+    assert.equal((await fetch(url)).status, 404, url);
+  }
+  assert.equal((await list("approved")).some(item => item.id === uploadId), false);
+  const pending = (await list("pending")).find(item => item.id === uploadId);
+  assert.equal(pending.userNote, "Reviewed caption");
+  assert.equal((await fetch(base + pending.mediaUrl, { headers })).status, 200);
+  const stale = require("../uploadStore.js").findStale(path.dirname(ledger));
+  assert.equal(stale.some(item => item.id === uploadId), false);
+  const second = await (await act("approve", { ghostyleId: "new-id", userNote: "" })).json();
+  assert.notEqual(second.post.id, post.id);
+  assert.equal(second.actor, "ghostyles");
+  assert.equal((await act("reopen", { postId: post.id })).status, 409);
+  assert.equal((await fetch(base + approved.mediaUrl)).status, 200);
+  assert.equal((await fetch(base + "/thumbnails/" + thumbnail)).status, 200);
+  const deletion = await fetch(`${base}/api/uploads/${uploadId}`, {
+    method: "DELETE", headers: { "X-Delete-Token": deleteToken }
+  });
+  assert.equal(deletion.status, 200);
+  assert.equal((await fetch(second.post.url)).status, 404);
 });
 
 test("full lifecycle: upload → pending → approve → readable post → delete", async () => {

@@ -7,7 +7,9 @@
  *
  *  - `GET  /api/admin/`            the moderation page (served HTML)
  *  - `GET  /api/admin/pending`    pending uploads, oldest first, optional `?kind=`
- *  - `GET  /api/admin/media/:id`  authenticated preview of a *pending* raw file
+ *  - `GET  /api/admin/approved`   published uploads, newest submissions first
+ *  - `GET  /api/admin/media/:id`  authenticated preview of pending media
+ *  - `POST /api/admin/reopen/:id` withdraw a post and return the upload for review
  *  - `POST /api/admin/approve/:id` run ffmpeg, publish the post, mark approved
  *  - `POST /api/admin/reject/:id`  drop the raw file, mark rejected
  *
@@ -22,6 +24,61 @@ const multer = require("multer");
 const crypto = require("node:crypto");
 const path = require("node:path");
 const fs = require("node:fs");
+const { ID_PATTERN } = require("../ghostyleStore.js");
+
+/** Move files together with a synchronous ledger update. Undo moves if it fails. */
+function moveAndCommit(moves, commit) {
+  const moved = [];
+  try {
+    for (const [from, to] of moves) {
+      if (fs.existsSync(to)) throw new Error("The destination file already exists.");
+      fs.renameSync(from, to);
+      moved.push([from, to]);
+    }
+    const result = commit();
+    if (!result) throw new Error("The upload changed during review.");
+    return result;
+  } catch (error) {
+    for (const [from, to] of moved.reverse()) fs.renameSync(to, from);
+    throw error;
+  }
+}
+
+/** Move the published files out of the web root before reopening the ledger. */
+function withdraw(ctx, record, post, traceId) {
+  const moves = ctx.media.uploadFilePaths(record, ctx.dirs)
+    .filter((file, index) => index === 0 || fs.existsSync(file))
+    .map(file => [file, path.join(ctx.dirs.incoming, path.basename(file))]);
+  let retired;
+  if (post) {
+    const file = ctx.postStore.postPath(ctx.postDir, post.id);
+    retired = file + ".withdrawn";
+    moves.push([file, retired]);
+  }
+  moveAndCommit(moves, () => ctx.uploadStore.reopen(ctx.uploadsDir, record.id, traceId));
+  if (retired) {
+    try {
+      ctx.media.removeIfExists(retired);
+    } catch (error) {
+      console.error("[admin] retired post cleanup failed:", error);
+    }
+  }
+}
+
+/** Reuse the normalized files on a second approval, without encoding the video again. */
+async function prepareMedia(ctx, record, staging) {
+  if (record.reopenedAt) {
+    const thumbnail = record.thumbnailFilename;
+    return {
+      mediaName: record.filename,
+      thumbnailName: thumbnail && fs.existsSync(path.join(ctx.dirs.incoming, thumbnail)) ? thumbnail : null
+    };
+  }
+  const dirs = { incoming: ctx.dirs.incoming, approved: staging, thumbnails: staging };
+  return record.kind === "clipboard"
+    ? ctx.video.processApprovedClipboard(record.filename, record.id, dirs)
+    : ctx.video.processApprovedVideo(record.filename, record.id, dirs);
+}
 
 /**
  * Sniff whether a file starts with PNG or JPEG magic bytes.
@@ -98,6 +155,7 @@ function safeEqual(a, b) {
  * @param {string} ctx.baseUrl
  * @param {(record:Object)=>string} ctx.actorForUpload
  * @param {(post:Object, traceId?:string)=>Promise<{followers:number}>} ctx.announce
+ * @param {(post:Object, traceId?:string)=>Promise<Object>} ctx.emitDelete
  * @param {(post:Object, traceId?:string)=>Promise<Array>} [ctx.afterPublish]
  * @param {string} ctx.adminHtmlPath
  * @param {string} ctx.composeHtmlPath - Path to the composer page HTML.
@@ -109,18 +167,23 @@ function safeEqual(a, b) {
  */
 function createAdminRouter(ctx) {
   const router = express.Router();
+  const busy = new Set();
   router.use(basicAuth(ctx.adminUser, ctx.adminPass));
+  router.use((_req, res, next) => {
+    res.set("Cache-Control", "private, no-store");
+    next();
+  });
 
   router.get("/", (_req, res) => res.sendFile(ctx.adminHtmlPath));
 
-  router.get("/pending", (req, res) => {
+  function listUploads(req, res, status) {
     const kind = ["video", "clipboard"].includes(req.query.kind) ? req.query.kind : undefined;
     const channel = req.query.channel;
     if (channel !== undefined && !ctx.uploadStore.VIDEO_CHANNELS.includes(channel)) {
       return res.status(400).json({ ok: false, message: "channel must be makeup or ghostyles." });
     }
-    const pending = ctx.uploadStore
-      .listPending(ctx.uploadsDir, { kind, channel }, req.flow && req.flow.id)
+    const uploads = ctx.uploadStore
+      .listByStatus(ctx.uploadsDir, status, { kind, channel }, req.flow?.id)
       .map((r) => ({
         id: r.id,
         kind: r.kind,
@@ -130,10 +193,18 @@ function createAdminRouter(ctx) {
         appVersion: r.appVersion,
         userNote: r.userNote,
         createdAt: r.createdAt,
-        mediaUrl: `/api/admin/media/${r.id}`
+        ...(status === "approved" ? {
+          postId: r.postId ?? null,
+          moderatedAt: r.moderatedAt ?? null,
+          thumbnailUrl: r.thumbnailFilename ? "/thumbnails/" + encodeURIComponent(r.thumbnailFilename) : null,
+          mediaUrl: ctx.media.publicPathForApproved(r.kind, r.filename)
+        } : { mediaUrl: `/api/admin/media/${r.id}` })
       }));
-    res.json({ ok: true, pending });
-  });
+    res.json({ ok: true, [status]: uploads });
+  }
+
+  router.get("/pending", (req, res) => listUploads(req, res, "pending"));
+  router.get("/approved", (req, res) => listUploads(req, res, "approved"));
 
   router.get("/media/:id", (req, res) => {
     const record = ctx.uploadStore.read(ctx.uploadsDir, req.params.id, req.flow && req.flow.id);
@@ -147,20 +218,80 @@ function createAdminRouter(ctx) {
     });
   });
 
+  router.post(["/approve/:id", "/reopen/:id", "/reject/:id"], (req, res, next) => {
+    if (busy.has(req.params.id)) return res.status(409).json({ ok: false, message: "Review in progress." });
+    next();
+  });
+
+  router.post("/reopen/:id", async (req, res) => {
+    const { id } = req.params;
+    const traceId = req.flow?.id;
+    busy.add(id);
+    try {
+      const record = ctx.uploadStore.read(ctx.uploadsDir, id, traceId);
+      if (record?.status !== "approved") {
+        return res.status(404).json({ ok: false, message: "Approved upload not found." });
+      }
+      if (!req.is("application/json") || req.body?.postId !== (record.postId ?? null)) {
+        return res.status(409).json({ ok: false, message: "Refresh to review the current post." });
+      }
+      const post = record.postId && ctx.postStore.read(ctx.postDir, record.postId, traceId);
+      if (post?.sourceUploadId && post.sourceUploadId !== id) {
+        return res.status(409).json({ ok: false, message: "The linked post belongs to another upload." });
+      }
+      withdraw(ctx, record, post, traceId);
+      let federation = { skipped: true };
+      if (post) {
+        try {
+          federation = await ctx.emitDelete(post, traceId);
+        } catch (error) {
+          federation = { error: error.message };
+        }
+      }
+      return res.json({ ok: true, message: "Returned to pending.", federation });
+    } catch (error) {
+      console.error("[admin] reopen error:", error);
+      return res.status(500).json({ ok: false, message: "Could not withdraw the upload. Refresh to check its state." });
+    } finally {
+      busy.delete(id);
+    }
+  });
+
   router.post("/approve/:id", async (req, res) => {
     const { id } = req.params;
+    let staging;
+    busy.add(id);
     try {
       const record = ctx.uploadStore.read(ctx.uploadsDir, id, req.flow && req.flow.id);
       if (!record || record.status !== "pending") {
         return res.status(404).json({ ok: false, message: "Pending upload not found." });
       }
 
-      const processed = record.kind === "clipboard"
-        ? await ctx.video.processApprovedClipboard(record.filename, id, ctx.dirs)
-        : await ctx.video.processApprovedVideo(record.filename, id, ctx.dirs);
+      const edits = req.body || {};
+      if (Array.isArray(edits) || Object.keys(edits).some(key => !["userNote", "ghostyleId"].includes(key))) {
+        return res.status(400).json({ ok: false, message: "Only the note and Ghostyle ID can be edited." });
+      }
+      if (edits.userNote !== undefined) {
+        if (typeof edits.userNote !== "string" || edits.userNote.length > 500) {
+          return res.status(400).json({ ok: false, message: "Use up to 500 characters for the note." });
+        }
+        record.userNote = edits.userNote.trim() || null;
+      }
+      record.channel = ctx.uploadStore.videoChannel(record);
+      if (edits.ghostyleId !== undefined) {
+        if (typeof edits.ghostyleId !== "string" || record.channel === "makeup"
+            || (edits.ghostyleId && !ID_PATTERN.test(edits.ghostyleId))) {
+          return res.status(400).json({ ok: false, message: "Invalid Ghostyle ID for this upload." });
+        }
+        record.ghostyleId = edits.ghostyleId || null;
+      }
 
-      // The raw incoming file has served its purpose.
-      ctx.media.removeIncoming(record.filename, ctx.dirs.incoming);
+      // Keep conversion private until the owner can no longer cancel a pending upload.
+      if (!record.reopenedAt) staging = fs.mkdtempSync(path.join(ctx.dirs.incoming, "review-"));
+      const processed = await prepareMedia(ctx, record, staging);
+      if (ctx.uploadStore.read(ctx.uploadsDir, id)?.status !== "pending") {
+        return res.status(409).json({ ok: false, message: "This upload is no longer pending." });
+      }
 
       const actor = ctx.actorForUpload(record);
       const mediaClass = record.kind === "clipboard" ? "pictures" : "videos";
@@ -178,19 +309,37 @@ function createAdminRouter(ctx) {
       const content = record.userNote
         || (record.ghostyleId ? `Ghostyle ${record.ghostyleId}` : `New ${record.kind}`);
 
-      const post = ctx.postStore.create(ctx.postDir, content, actor, {
-        attachment,
-        media: mediaClass,
-        sourceUploadId: record.id,
-        ghostyleId: record.ghostyleId || null,
-        traceId: req.flow && req.flow.id
+      const source = staging || ctx.dirs.incoming;
+      const moves = [[path.join(source, processed.mediaName), path.join(ctx.dirs.approved, processed.mediaName)]];
+      if (processed.thumbnailName) {
+        moves.push([path.join(source, processed.thumbnailName), path.join(ctx.dirs.thumbnails, processed.thumbnailName)]);
+      }
+      const traceId = req.flow?.id;
+      let post;
+      const approved = moveAndCommit(moves, () => {
+        post = ctx.postStore.create(ctx.postDir, content, actor, {
+          attachment, media: mediaClass, sourceUploadId: record.id,
+          ghostyleId: record.ghostyleId || null, traceId
+        });
+        try {
+          const updated = ctx.uploadStore.approve(ctx.uploadsDir, id, {
+            filename: processed.mediaName, thumbnailFilename: processed.thumbnailName,
+            postId: post.id, userNote: record.userNote, ghostyleId: record.ghostyleId
+          }, traceId);
+          if (!updated) throw new Error("The upload is no longer pending.");
+          return updated;
+        } catch (error) {
+          ctx.postStore.remove(ctx.postDir, post.id, traceId);
+          throw error;
+        }
       });
-
-      const approved = ctx.uploadStore.approve(ctx.uploadsDir, id, {
-        filename: processed.mediaName,
-        thumbnailFilename: processed.thumbnailName,
-        postId: post.id
-      }, req.flow && req.flow.id);
+      if (staging) {
+        try {
+          ctx.media.removeIncoming(record.filename, ctx.dirs.incoming);
+        } catch (error) {
+          console.error("[admin] raw media cleanup failed:", error);
+        }
+      }
 
       // Publish outward: push a Create to the actor's followers. A failure here
       // does not undo the approval — the post is already in the store and live
@@ -229,6 +378,13 @@ function createAdminRouter(ctx) {
     } catch (error) {
       console.error("[admin] approve error:", error);
       return res.status(500).json({ ok: false, message: `Approval failed: ${error.message}` });
+    } finally {
+      busy.delete(id);
+      if (staging) {
+        fs.rm(staging, { recursive: true, force: true }, error => {
+          if (error) console.error("[admin] conversion cleanup failed:", error);
+        });
+      }
     }
   });
 
@@ -240,7 +396,7 @@ function createAdminRouter(ctx) {
         return res.status(404).json({ ok: false, message: "Pending upload not found." });
       }
       ctx.uploadStore.reject(ctx.uploadsDir, id, {}, req.flow && req.flow.id);
-      ctx.media.removeIncoming(record.filename, ctx.dirs.incoming);
+      ctx.media.removeUploadFiles(record, ctx.dirs);
       return res.json({ ok: true, message: "Upload rejected and the raw file deleted." });
     } catch (error) {
       console.error("[admin] reject error:", error);

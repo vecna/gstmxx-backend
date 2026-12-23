@@ -121,7 +121,11 @@ function uploadFilePaths(record, dirs) {
     }
     return paths;
   }
-  return [path.join(dirs.incoming, record.filename)];
+  const paths = [path.join(dirs.incoming, record.filename)];
+  if (record.reopenedAt && record.thumbnailFilename) {
+    paths.push(path.join(dirs.incoming, record.thumbnailFilename));
+  }
+  return paths;
 }
 
 /**

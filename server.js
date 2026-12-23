@@ -1786,6 +1786,7 @@ function createApp() {
     media,
     baseUrl: BASE_URL,
     actorForUpload,
+    emitDelete: emitDeleteForPost,
     adminHtmlPath: path.join(__dirname, "admin", "index.html"),
     composeHtmlPath: path.join(__dirname, "admin", "compose.html"),
     actors: ACTORS,
@@ -2008,6 +2009,8 @@ function createApp() {
       }
       return res.status(404).json({ ok: false, message: "Post not found." });
     }
+    // A reviewer can withdraw a published upload at any time.
+    if (post.sourceUploadId) res.set("Cache-Control", "no-store");
     // Same resource, two representations: a browser (Accept: text/html) gets the
     // Open Graph preview page; a fediverse server gets the ActivityPub object.
     if (!wantsActivityPub) {

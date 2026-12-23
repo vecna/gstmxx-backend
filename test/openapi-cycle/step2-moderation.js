@@ -97,6 +97,30 @@ async function runStep2(t, cycle) {
     cycle.uploads.approvedClipboard.publicUrl = body.publicUrl;
   });
 
+  await t.test("Withdraw a clipboard image from the gallery and approve it again", async () => {
+    const upload = cycle.uploads.approvedClipboard;
+    const headers = { Authorization: cycle.adminHeader, "Content-Type": "application/json" };
+    cycle.hit("GET /api/admin/approved");
+    const list = await fetch(`${cycle.baseUrl}/api/admin/approved?kind=clipboard`, { headers });
+    const { approved } = await list.json();
+    assert.deepEqual(approved.map(item => item.id), [upload.id]);
+    const gallery = async () => (await (await fetch(cycle.baseUrl + "/api/gallery")).json()).items;
+    assert.ok((await gallery()).some(item => item.id === upload.postId));
+    cycle.hit("POST /api/admin/reopen/{id}");
+    const response = await fetch(`${cycle.baseUrl}/api/admin/reopen/${upload.id}`, {
+      method: "POST", headers, body: JSON.stringify({ postId: upload.postId })
+    });
+    assert.equal(response.status, 200);
+    assert.equal((await gallery()).some(item => item.id === upload.postId), false);
+    assert.equal((await fetch(upload.publicUrl)).status, 404);
+    const again = await fetch(`${cycle.baseUrl}/api/admin/approve/${upload.id}`, {
+      method: "POST", headers, body: JSON.stringify({ userNote: "Edited clipboard caption" })
+    });
+    assert.equal(again.status, 200);
+    upload.postId = (await again.json()).post.id;
+    assert.equal((await gallery()).find(item => item.id === upload.postId).content, "Edited clipboard caption");
+  });
+
   /** POST /api/admin/approve/{id} approves the ghostyles source post for digest input. */
   await t.test("POST /api/admin/approve/{id} (ghostyles source)", async () => {
     const res = await fetch(

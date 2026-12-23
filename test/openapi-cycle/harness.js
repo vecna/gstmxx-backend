@@ -17,6 +17,8 @@ const EXPECTED_OPERATIONS = Object.freeze([
   "DELETE /api/uploads/{id}",
   "GET /api/admin/",
   "GET /api/admin/pending",
+  "GET /api/admin/approved",
+  "POST /api/admin/reopen/{id}",
   "GET /api/admin/media/{id}",
   "POST /api/admin/approve/{id}",
   "POST /api/admin/reject/{id}",

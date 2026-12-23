@@ -135,8 +135,18 @@ Do **not** back up:
    documents and inboxes under `/federation/`, for both raw actors (`video`,
    `ghostyles`, `news`, `clipboard`) and the enabled filter actors. Handles
    Follow/Undo, Like/Undo(Like), and delivers Create/Announce/Delete.
-3. **Moderation.** `/api/admin/` (Basic Auth): the pending queue, authenticated
-   media preview, approve (ffmpeg privacy-strip → publish → federate), reject.
+3. **Media moderation.** Open `/api/admin/` with the moderation login. Select
+   Pending, Approved or both, then select the media types. Each change refreshes
+   the list. Review the public caption and the optional Ghostyle ID before
+   approval. Approval saves edits and publishes the caption as both the post
+   and attachment text. An empty caption uses the default text.
+   To revise a published upload, select **Withdraw for review**. The server
+   removes the post, moves the media and thumbnail back to `storage/incoming/`
+   and requests deletion from followers. A remote server or cache may retain
+   a copy. The pending expiry period starts again. Rejection deletes the files.
+   Approval reuses the processed files and creates a new post. The original
+   receipt still works. Keep incoming, approved and thumbnails on one filesystem
+   so the server can rename files between them.
 4. **News composer.** `/api/admin/compose` (Basic Auth): staff authoring of text
    + image updates, published directly without the moderation queue.
 5. **Control API.** `POST /api/posts`, `/api/posts/:id/announce`,
