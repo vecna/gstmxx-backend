@@ -75,11 +75,14 @@ See `tutorials/face-sets.md` for the whole feature.
 ## nginx and JavaScript modules
 
 The static client uses `.js` and `.mjs` files. nginx must serve both with a
-JavaScript MIME type. Older nginx MIME tables may only include `.js`. The site
-configuration in `nginx/ghostmaxxing.vecna.eu.conf` maps `.mjs` to
-`application/javascript` after the backend proxy rules. Apply the same rule to
-the HTTPS server block if Certbot created a separate block. Then check and reload
-nginx:
+JavaScript MIME type. Older nginx MIME tables may only include `.js`. Add `mjs`
+to the existing JavaScript entry in `/etc/nginx/mime.types`:
+
+```nginx
+application/javascript js mjs;
+```
+
+Then check and reload nginx:
 
 ```sh
 sudo nginx -t && sudo systemctl reload nginx
