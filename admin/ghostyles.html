@@ -87,17 +87,19 @@
       const ctx = canvas.getContext('2d');
       ctx.translate(0, size);
       ctx.scale(1, -1);
-      ctx.fillStyle = '#fff3d6';
-      ctx.fillRect(0, 0, size, size);
+      format.paintGhostyle(ctx, ghostyle, uv, size);
+      // The map goes under the paint: the points, the eyes, then the ground. An eraser of the Ghostyle must not remove it.
+      ctx.globalCompositeOperation = 'destination-over';
+      ctx.fillStyle = '#b9a98a';
+      for (let index = 0; index < 468; index += 1) ctx.fillRect(uv[index][0] * size - 2, uv[index][1] * size - 2, 4, 4);
       ctx.fillStyle = '#d8c9a8';
       for (const loop of [RIGHT_EYE, LEFT_EYE]) {
         ctx.beginPath();
         loop.forEach((index, n) => ctx[n ? 'lineTo' : 'moveTo'](uv[index][0] * size, uv[index][1] * size));
         ctx.fill();
       }
-      ctx.fillStyle = '#b9a98a';
-      for (let index = 0; index < 468; index += 1) ctx.fillRect(uv[index][0] * size - 2, uv[index][1] * size - 2, 4, 4);
-      format.paintGhostyle(ctx, ghostyle, uv, size);
+      ctx.fillStyle = '#fff3d6';
+      ctx.fillRect(0, 0, size, size);
       return canvas;
     }
 
