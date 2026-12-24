@@ -239,6 +239,11 @@ machine with no GPU. The analysis writes these files in the export folder:
 | `results.json` | All the statistics, with a row for each person and the points of the map. | Private |
 | `results.public.json` | Sums, rates, summaries and histograms. No identity, no picture name, no descriptor. | Can be published |
 
+An analysis with another recognition model writes the same three files with
+the name of the model before the end: `measurements.<engine>.json`,
+`results.<engine>.json` and `results.<engine>.public.json`. The same rules
+apply to them.
+
 The rules of the public file are in `ghostmaxxing`,
 `scripts-dev/false-positives/stats.mjs` (`publicResults`, an allow-list):
 
@@ -269,9 +274,11 @@ promise of the consent text, change that page too
 (`ghostmaxxing/scripts-dev/false-positives/page.cjs`).
 
 When an owner deletes a face set, the backend removes its pictures from each
-export in `storage/face-sets/exports/`, and deletes `measurements.json`,
-`results.json` and `composites/` there: run the analysis again.
-`results.public.json` stays, because it has sums only. A copy that you moved
+export in `storage/face-sets/exports/`. It also deletes `composites/`, each
+`measurements*.json` and each `results*.json` there, for all the recognition
+models: run the analysis again. A `results*.public.json` stays, because it has
+sums only. Do not give another name to a file with descriptors or with a row
+for each person: the backend does not find it. A copy that you moved
 to another machine is not cleaned: do the analysis in the export folder on
 the server. If you must copy an export, delete the copy after the analysis and
 export again before each run.
