@@ -691,6 +691,188 @@
         }
       }
     },
+    "/api/admin/fuzzer-results/": {
+      "get": {
+        "tags": ["Admin"],
+        "summary": "Inspect public Ghostyle Fuzzer results and private face set links",
+        "security": [{ "adminBasic": [] }],
+        "responses": {
+          "200": { "description": "Research administration page." },
+          "401": { "description": "Authentication required." }
+        }
+      }
+    },
+    "/api/admin/fuzzer-results/list": {
+      "get": {
+        "tags": ["Admin"],
+        "summary": "List up to 20 public or withdrawn results with private moderation history and face set references",
+        "security": [{ "adminBasic": [] }],
+        "parameters": [
+          { "name": "withdrawn", "in": "query", "description": "Use 1 to list only withdrawn results. Ignored with id.", "schema": { "type": "string" } },
+          { "name": "id", "in": "query", "description": "Single result. Omit before.", "schema": { "type": "string", "format": "uuid" } },
+          { "name": "before", "in": "query", "description": "Previous nextBefore cursor. Omit id.", "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": {
+          "200": { "description": "Items, count and nextBefore. Each summary includes selectedCount and private faceSets with id, status and pictures count." },
+          "400": { "description": "Invalid query or cursor." },
+          "401": { "description": "Authentication required." },
+          "404": { "description": "Public result not found." }
+        }
+      }
+    },
+    "/api/admin/fuzzer-results/{id}": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Read a public or withdrawn result and its annotations",
+        "security": [
+          {
+            "adminBasic": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result and annotations."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "404": {
+            "description": "Research submission not found."
+          }
+        }
+      }
+    },
+    "/api/admin/fuzzer-results/{id}/withdraw": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Withdraw a result from public research",
+        "security": [
+          {
+            "adminBasic": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated status and private history."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "404": {
+            "description": "Research submission not found."
+          },
+          "400": {
+            "description": "Invalid request."
+          },
+          "409": {
+            "description": "Result already in this state."
+          },
+          "415": {
+            "description": "Send JSON from the admin page."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reason"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/fuzzer-results/{id}/restore": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Restore a withdrawn result to public research",
+        "security": [
+          {
+            "adminBasic": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated status and private history."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "404": {
+            "description": "Research submission not found."
+          },
+          "400": {
+            "description": "Invalid request."
+          },
+          "409": {
+            "description": "Result already in this state."
+          },
+          "415": {
+            "description": "Send JSON from the admin page."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/face-sets/": {
       "get": {
         "tags": [

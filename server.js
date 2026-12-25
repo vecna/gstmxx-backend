@@ -1918,6 +1918,8 @@ function createApp() {
     baseUrl: BASE_URL,
     actorForUpload,
     emitDelete: emitDeleteForPost,
+    fuzzerResultsDir: paths.FUZZER_RESULTS_DIR,
+    faceSetsDir: paths.FACE_SETS_DIR,
     adminHtmlPath: path.join(__dirname, "admin", "index.html"),
     composeHtmlPath: path.join(__dirname, "admin", "compose.html"),
     actors: ACTORS,

@@ -20,6 +20,9 @@
  */
 
 const express = require("express");
+const results = require("../fuzzerResultStore.js");
+const faceSets = require("../faceSetStore.js");
+const research = require("../lib/fuzzer-research.js");
 const multer = require("multer");
 const crypto = require("node:crypto");
 const path = require("node:path");
@@ -157,6 +160,8 @@ function safeEqual(a, b) {
  * @param {(post:Object, traceId?:string)=>Promise<{followers:number}>} ctx.announce
  * @param {(post:Object, traceId?:string)=>Promise<Object>} ctx.emitDelete
  * @param {(post:Object, traceId?:string)=>Promise<Array>} [ctx.afterPublish]
+ * @param {string} ctx.fuzzerResultsDir
+ * @param {string} ctx.faceSetsDir
  * @param {string} ctx.adminHtmlPath
  * @param {string} ctx.composeHtmlPath - Path to the composer page HTML.
  * @param {ReadonlyArray<string>} ctx.actors - Actors the composer may publish as.
@@ -178,6 +183,62 @@ function createAdminRouter(ctx) {
 
   router.get("/moderation.css", (_req, res) =>
     res.sendFile(path.join(path.dirname(ctx.adminHtmlPath), "moderation.css")));
+
+  router.get("/fuzzer-results/", (_req, res) =>
+    res.sendFile(path.join(path.dirname(ctx.adminHtmlPath), "fuzzer-results.html")));
+
+  router.get("/fuzzer-results/list", (req, res) => {
+    const { id, before } = req.query;
+    if ((id !== undefined && before !== undefined) ||
+        [id, before].some(value => value !== undefined && (typeof value !== "string" || !research.UUID.test(value)))) {
+      return res.status(400).json({ ok: false, message: "Use one submission ID or cursor." });
+    }
+    const records = id
+      ? [results.read(ctx.fuzzerResultsDir, id.toLowerCase())].filter(results.isResearch)
+      : results.list(ctx.fuzzerResultsDir, { includeWithdrawn: true }).filter(results.isResearch)
+        .filter(record => req.query.withdrawn !== "1" || record.status === "withdrawn").reverse();
+    if (id && !records.length) return res.status(404).json({ ok: false, message: "Research submission not found." });
+    const start = before ? records.findIndex(r => r.id === before.toLowerCase()) + 1 : 0;
+    if (before && !start) return res.status(400).json({ ok: false, message: "Unknown submission cursor." });
+
+    // Keep the private association out of the public research API and exports.
+    const items = records.slice(start, start + 20).map(record => ({
+      ...research.submissionSummary(record, results.annotations(ctx.fuzzerResultsDir, record.id)),
+      status: record.status,
+      moderation: record.moderation || [],
+      selectedCount: record.payload.selectedGhostyles.length,
+      faceSets: []
+    }));
+    const page = new Map(items.map(row => [row.submissionId, row]));
+    for (const set of faceSets.list(ctx.faceSetsDir)) {
+      if (set.status !== "pending" && set.status !== "approved") continue;
+      page.get(set.linkedResultId)?.faceSets.push({ id: set.id, status: set.status, pictures: set.frames.length });
+    }
+    const nextBefore = start + items.length < records.length ? items.at(-1).submissionId : null;
+    return res.json({ ok: true, items, nextBefore, count: records.length });
+  });
+
+  router.get("/fuzzer-results/:id", (req, res) => {
+    const record = results.read(ctx.fuzzerResultsDir, req.params.id);
+    if (!results.isResearch(record)) return res.status(404).json({ ok: false, message: "Research submission not found." });
+    res.json({ ok: true, result: record.payload, annotations: results.annotations(ctx.fuzzerResultsDir, record.id) });
+  });
+
+  router.post(["/fuzzer-results/:id/withdraw", "/fuzzer-results/:id/restore"], (req, res) => {
+    if (!req.is("application/json") || req.get("Sec-Fetch-Site") === "cross-site") {
+      return res.status(415).json({ ok: false, message: "Send JSON from the admin page." });
+    }
+    const record = results.read(ctx.fuzzerResultsDir, req.params.id);
+    if (!results.isResearch(record)) return res.status(404).json({ ok: false, message: "Research submission not found." });
+    const action = req.path.split("/").filter(Boolean).at(-1);
+    const reason = req.body?.reason;
+    if (action === "withdraw" && (typeof reason !== "string" || !reason.trim() || reason.length > 1000)) {
+      return res.status(400).json({ ok: false, message: "Give a reason of 1 to 1000 characters." });
+    }
+    const next = results.moderate(ctx.fuzzerResultsDir, record, action, reason);
+    if (!next) return res.status(409).json({ ok: false, message: "The result has changed. Refresh the page." });
+    return res.json({ ok: true, status: next.status, moderation: next.moderation });
+  });
 
   function listUploads(req, res, status) {
     const kind = ["video", "clipboard"].includes(req.query.kind) ? req.query.kind : undefined;

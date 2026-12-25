@@ -5,6 +5,8 @@ const { after, before } = test;
 
 const testDataDirectory = "/tmp/ghostmaxxing-fedify-browser-lab-test";
 fs.rmSync(testDataDirectory, { recursive: true, force: true });
+process.env.GSTMXX_ADMIN_USER = "moderator";
+process.env.GSTMXX_ADMIN_PASS = "test-only";
 process.env.PORT = "4049";
 process.env.HOST = "127.0.0.1";
 process.env.LAB_BASE_URL = "http://127.0.0.1:4049";
@@ -136,6 +138,31 @@ test("public fuzzer receipts support anonymous browsing, aggregation and researc
 
   const first = await submit();
   const second = await submit();
+  const adminUrl = baseUrl + "/api/admin/fuzzer-results/";
+  const admin = { headers: { Authorization: "Basic " + Buffer.from("moderator:test-only").toString("base64") } };
+  for (const suffix of ["", "list"]) {
+    assert.equal((await fetch(adminUrl + suffix)).status, 401);
+    assert.equal((await fetch(adminUrl + suffix, admin)).status, 200);
+  }
+  const sets = require("../faceSetStore.js");
+  const directory = require("../paths.js").FACE_SETS_DIR;
+  const set = sets.create(directory, { linkedResultId: first, frames: [{ file: "private.jpg" }] });
+  const list = async () => {
+    const response = await fetch(adminUrl + "list?id=" + first, admin);
+    assert.match(response.headers.get("cache-control"), /no-store/);
+    const { items } = await response.json();
+    assert.equal(items.length, 1);
+    assert.equal(items[0].submissionId, first);
+    assert.equal(items[0].selectedCount, 1);
+    return items[0].faceSets;
+  };
+  assert.deepEqual(await list(), [{ id: set.id, status: "pending", pictures: 1 }]);
+  sets.approve(directory, set.id);
+  assert.deepEqual(await list(), [{ id: set.id, status: "approved", pictures: 1 }]);
+  const other = await (await fetch(adminUrl + "list?id=" + second, admin)).json();
+  assert.deepEqual(other.items[0].faceSets, []);
+  assert.equal((await fetch(adminUrl + "list?id=invalid", admin)).status, 400);
+  assert.equal((await fetch(adminUrl + "list?id=" + set.id, admin)).status, 404);
   const detailUrl = `${baseUrl}/api/fuzzer-results/${first}`;
   const response = await fetch(detailUrl);
   assert.equal(response.status, 200);
@@ -146,6 +173,7 @@ test("public fuzzer receipts support anonymous browsing, aggregation and researc
   assert.equal(detail.result.method.atlas.bin, 15);
   assert.deepEqual(detail.result.selectedGhostyles[0].palette, ["#005500"]);
   assert.doesNotMatch(JSON.stringify(detail), /withheld|person-name|deleteToken|private\/source|skinLab/);
+  assert.ok(!JSON.stringify(detail).includes(set.id));
   assert.equal(detail.researchCount, 0);
   assert.deepEqual(detail.annotations, []);
   assert.equal((await fetch(detailUrl, { method: "DELETE" })).status, 404);
@@ -170,6 +198,46 @@ test("public fuzzer receipts support anonymous browsing, aggregation and researc
   const next = await (await fetch(`${overviewUrl}&before=${page.nextBefore}`)).json();
   assert.deepEqual(new Set([...page.items, ...next.items].map((entry) => entry.submissionId)), new Set([first, second]));
   assert.equal(next.nextBefore, null);
+
+  const endpoint = adminUrl + first;
+  const post = (action, reason, headers = admin.headers) => fetch(endpoint + "/" + action, {
+    method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ reason })
+  });
+  const exported = () => JSON.parse(execFileSync(process.execPath,
+    [require.resolve("../export-fuzzer-results.js"), "--format", "json"], { encoding: "utf8" }));
+  const reason = "Internal quality review";
+  assert.equal((await fetch(endpoint)).status, 401);
+  assert.equal((await post("withdraw", reason, {})).status, 401);
+  for (const invalid of [" ", null, 2, "a".repeat(1001)]) {
+    assert.equal((await post("withdraw", invalid)).status, 400);
+  }
+  assert.equal((await post("restore")).status, 409);
+  assert.equal((await post("withdraw", reason)).status, 200);
+  assert.equal((await post("withdraw", reason)).status, 409);
+  assert.equal((await fetch(detailUrl)).status, 404);
+  assert.equal((await fetch(detailUrl, { method: "DELETE" })).status, 404);
+  const reduced = await (await fetch(overviewUrl)).json();
+  assert.equal(reduced.total.submissions, 1);
+  assert.equal(reduced.total.trials, 2);
+  assert.equal(reduced.items[0].submissionId, second);
+  assert.equal(exported().some(row => row.submissionId === first), false);
+  const hidden = await (await fetch(adminUrl + "list?withdrawn=1", admin)).json();
+  assert.equal(hidden.count, 1);
+  assert.equal(hidden.items[0].moderation[0].reason, reason);
+  assert.equal(hidden.items[0].faceSets[0].id, set.id);
+  const privateView = await (await fetch(endpoint, admin)).json();
+  assert.deepEqual(privateView.result, annotated.result);
+  assert.deepEqual(privateView.annotations, annotated.annotations);
+  assert.equal((await post("restore")).status, 200);
+  assert.deepEqual(await (await fetch(detailUrl)).json(), annotated);
+  assert.deepEqual((await (await fetch(overviewUrl)).json()).total, page.total);
+  const restored = exported().find(row => row.submissionId === first);
+  assert.ok(restored);
+  assert.ok(!JSON.stringify(restored).includes(reason));
+  const history = await (await fetch(adminUrl + "list?id=" + first, admin)).json();
+  assert.deepEqual(history.items[0].moderation.map(entry => entry.action), ["withdraw", "restore"]);
+  sets.markDeleted(directory, set.id);
+  assert.deepEqual(await list(), []);
   assert.equal((await fetch(`${baseUrl}/api/fuzzer-results?limit=0`)).status, 400);
 });
 

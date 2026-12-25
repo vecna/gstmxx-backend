@@ -203,6 +203,19 @@ with that package remain private and can still be deleted with their
 original receipt on `DELETE /api/fuzzer-results/:id`. Deploy the backend and the two client pages
 before releasing the updated Local Fuzzer interface.
 
+Open **Fuzzer results** at `/api/admin/fuzzer-results/` to inspect public
+submissions, selected trial scores and notes. The authenticated list adds
+private links reported by contributors. Pending sets open in the review
+queue. Accepted sets show only their ID, status and picture count. Removing
+a set also removes its link. A submitted ID does not prove common authorship.
+New results appear immediately. Use **Withdraw from public research** and
+enter a private reason to hide a result, its notes and research links from
+the public list, totals, detail endpoint and future exports. Existing copies
+remain outside the server's control. Use **Withdrawn results only** and
+**Restore to public research** to publish the same ID again. The private
+history records both actions. Neither action changes face sets. Legacy
+private results remain outside this view.
+
 Maintainers record research use or add a public note from the backend host
 with the same `LAB_DATA_DIR` as the service:
 

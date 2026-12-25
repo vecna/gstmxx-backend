@@ -144,6 +144,10 @@ function cors(req, res, next) {
 function createFuzzerResultsRouter(ctx) {
   const router = express.Router();
   router.use(cors);
+  router.use((_req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    next();
+  });
   router.use(express.json({ limit: "2mb", type: ["application/json", "application/*+json"] }));
   const limiter = rateLimit({
     windowMs: (ctx.rateLimit && ctx.rateLimit.windowMs) || 24 * 60 * 60 * 1000,
@@ -185,7 +189,7 @@ function createFuzzerResultsRouter(ctx) {
 
   router.delete("/:id", (req, res) => {
     const record = ctx.store.read(ctx.directory, req.params.id);
-    if (!record || ctx.store.isPublic(record)) return res.status(404).json({ ok: false, message: "Submission not found." });
+    if (!record || ctx.store.isResearch(record)) return res.status(404).json({ ok: false, message: "Submission not found." });
     if (record.status === "deleted") return res.status(410).json({ ok: false, message: "Submission already deleted." });
     if (!ctx.store.verifyDeleteToken(record, req.get("X-Delete-Token"))) {
       return res.status(403).json({ ok: false, message: "Invalid delete token." });

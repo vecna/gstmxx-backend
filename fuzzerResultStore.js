@@ -57,13 +57,35 @@ function list(directory, options = {}) {
   return fs.readdirSync(directory, { withFileTypes: true })
     .filter((entry) => entry.isFile() && /^[0-9a-f-]{36}\.json$/i.test(entry.name))
     .map((entry) => read(directory, path.basename(entry.name, ".json")))
-    .filter((record) => record && (options.includeDeleted || record.status === "active"))
+    .filter((record) => record && (options.includeDeleted || record.status === "active" || (options.includeWithdrawn && record.status === "withdrawn")))
     .filter((record) => !options.publicOnly || isPublic(record))
     .sort((left, right) => left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id));
 }
 
 function isPublic(record) {
   return record?.visibility === "public" && record.status === "active";
+}
+
+/** Only public research submissions can be withdrawn or restored. */
+function isResearch(record) {
+  return record?.visibility === "public" && ["active", "withdrawn"].includes(record.status);
+}
+
+/** Save the decision and its private history together without changing the payload. */
+function moderate(directory, record, action, reason) {
+  if (!isResearch(record)) return null;
+  const withdraw = action === "withdraw";
+  if (action !== "restore" && !withdraw) return null;
+  if (withdraw !== isPublic(record)) return null;
+  if (withdraw && (typeof reason !== "string" || !reason.trim() || reason.length > 1000)) return null;
+  const entry = { action, at: new Date().toISOString(), ...(withdraw ? { reason: reason.trim() } : {}) };
+  const next = {
+    ...record,
+    status: withdraw ? "withdrawn" : "active",
+    moderation: [...(record.moderation || []), entry]
+  };
+  writeAtomic(recordPath(directory, record.id), next);
+  return next;
 }
 
 function annotations(directory, id) {
@@ -113,7 +135,7 @@ function verifyDeleteToken(record, token) {
 
 function markDeleted(directory, id, options = {}) {
   const record = read(directory, id);
-  if (!record || record.status === "deleted" || isPublic(record)) return null;
+  if (!record || record.status === "deleted" || isResearch(record)) return null;
   record.status = "deleted";
   record.deletedAt = options.now || new Date().toISOString();
   record.payload = null;
@@ -121,4 +143,4 @@ function markDeleted(directory, id, options = {}) {
   return record;
 }
 
-module.exports = { create, read, list, isPublic, annotations, annotate, verifyDeleteToken, markDeleted, recordPath };
+module.exports = { create, read, list, isPublic, isResearch, moderate, annotations, annotate, verifyDeleteToken, markDeleted, recordPath };

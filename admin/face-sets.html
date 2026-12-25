@@ -21,6 +21,7 @@
       <a href="/api/admin/">Media uploads</a>
       <a href="/api/admin/ghostyles/">Ghostyles</a>
       <strong aria-current="page">Face sets</strong>
+      <a href="/api/admin/fuzzer-results/">Fuzzer results</a>
       <a href="/api/admin/compose">Compose</a>
     </nav>
     <p id="rule">
@@ -79,9 +80,15 @@
         `Received: ${item.createdAt}`,
         `Deleted if not accepted before: ${item.expiresAt}`,
         `App: ${item.appVersion || 'unknown'}`,
-        `Linked result: ${item.linkedResultId || 'none'}`,
         `Pictures dropped at intake: ${item.droppedFrames}`
       ].join(' | ');
+      article.id = item.id;
+      if (item.linkedResultId) {
+        const link = document.createElement('a');
+        link.href = '/api/admin/fuzzer-results/?id=' + encodeURIComponent(item.linkedResultId);
+        link.textContent = 'View Fuzzer result ' + item.linkedResultId;
+        meta.append(' | ', link);
+      }
       const frames = document.createElement('div');
       frames.className = 'frames';
       for (const frame of item.frames) {
@@ -137,6 +144,11 @@
         const line = `${c.approved} accepted, ${c.rejected} rejected, ${c.expired} expired, ${c.deleted} deleted by the owner.`;
         notice.textContent = keepStatus ? `${notice.textContent} ${line}` : line;
         itemsEl.append(...pending.pending.map(renderItem));
+        if (!keepStatus && location.hash) {
+          const target = document.getElementById(location.hash.slice(1));
+          if (target?.matches('article')) target.scrollIntoView({ block: 'center' });
+          else notice.textContent += ' This set is no longer pending.';
+        }
       } catch (error) {
         statusEl.textContent = 'Load failed';
         notice.textContent = error.message;
