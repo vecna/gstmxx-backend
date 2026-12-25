@@ -1894,6 +1894,11 @@ function createApp() {
     ghostylesDirectory: paths.GHOSTYLES_DIR,
     siteList: SITE_GHOSTYLES_LIST,
     htmlPath: path.join(__dirname, "admin", "ghostyles.html"),
+    postStore,
+    postDir: POST_DIR,
+    approvedDir: paths.STORAGE_APPROVED_DIR,
+    incomingDir: paths.STORAGE_INCOMING_DIR,
+    emitDelete: emitDeleteForPost,
     announceGhostyle: createGhostyleAnnouncer({
       postStore,
       postDir: POST_DIR,
@@ -2145,7 +2150,7 @@ function createApp() {
       return res.status(404).json({ ok: false, message: "Post not found." });
     }
     // A reviewer can withdraw a published upload at any time.
-    if (post.sourceUploadId) res.set("Cache-Control", "no-store");
+    if (post.sourceUploadId || (post.actor === "ghostyles" && post.ghostyleId)) res.set("Cache-Control", "no-store");
     // Same resource, two representations: a browser (Accept: text/html) gets the
     // Open Graph preview page; a fediverse server gets the ActivityPub object.
     if (!wantsActivityPub) {

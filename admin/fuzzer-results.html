@@ -166,7 +166,7 @@
       if (!row.faceSets.length) sets.append(' · No current link');
       for (const set of row.faceSets) {
         const label = `${set.id} · ${set.status} · ${set.pictures} pictures`;
-        sets.append(node('br'), set.status === 'pending' ? link(label, '/api/admin/face-sets/#' + set.id) : label);
+        sets.append(node('br'), link(label, '/api/admin/face-sets/' + (set.status === 'approved' ? '?status=approved' : '') + '#' + set.id));
       }
       const details = node('details');
       const body = node('div');

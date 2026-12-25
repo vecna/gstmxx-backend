@@ -33,7 +33,7 @@ function ghostyle(id = "showroom-a1b2c3d4", extra = {}) {
 const BASE_URL = "https://ghostmaxxing.example";
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("pixels")]);
 
-function fixture(t, { rate = { windowMs: 60_000, max: 100 }, site = null, announce = async () => ({ ok: true, followers: 2, delivered: 2, failures: [] }) } = {}) {
+function fixture(t, { rate = { windowMs: 60_000, max: 100 }, site = null, emitDelete = async () => ({ failures: [] }), announce = async () => ({ ok: true, followers: 2, delivered: 2, failures: [] }) } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ghostyle-submissions-"));
   const directory = path.join(root, "submissions");
   const ghostylesDirectory = path.join(root, "ghostyles");
@@ -50,6 +50,7 @@ function fixture(t, { rate = { windowMs: 60_000, max: 100 }, site = null, announ
     ghostylesDirectory,
     siteList,
     htmlPath: path.join(__dirname, "..", "admin", "ghostyles.html"),
+    postStore, postDir, approvedDir, incomingDir: path.join(root, "incoming"), emitDelete,
     announceGhostyle: createGhostyleAnnouncer({
       postStore, postDir, approvedDir, media, baseUrl: BASE_URL, announce, afterPublish: async (post) => [{ handle: "ghostyles-pictures", postId: post.id }]
     }),
@@ -316,6 +317,44 @@ test("a picture that is not a PNG stops the decision, and a failed announcement 
   assert.equal(result.federation.ok, false);
   assert.match(result.federation.error, /no network/);
   assert.deepEqual(fs.readdirSync(ghostylesDirectory), ["showroom-a1b2c3d4.json"]);
+});
+
+test("approved Ghostyles can return to review and be published under the same ID", async (t) => {
+  const deleted = [];
+  const { base, postDir, approvedDir, ghostylesDirectory } = await fixture(t, {
+    emitDelete: async post => { deleted.push(post.id); return { failures: [] }; }
+  });
+  const api = base + "/api/admin/ghostyles";
+  const id = "brush-reopen-test";
+  const { submissionId } = await (await send(base, ghostyle(id))).json();
+  const original = await (await approve(base, submissionId, PNG)).json();
+  const publicFile = base + `/api/ghostyles/${id}/ghostyle.json`;
+  const source = await (await fetch(publicFile)).text();
+  const action = api + `/approved/${id}/reopen`;
+  const request = { method: "POST", headers: { ...AUTH, "Content-Type": "application/json" }, body: "{}" };
+  assert.equal((await fetch(api + "/approved")).status, 401);
+  assert.equal((await fetch(api + "/approved/" + id)).status, 401);
+  assert.equal((await fetch(action, { method: "POST" })).status, 401);
+  const approved = await (await fetch(api + "/approved", { headers: AUTH })).json();
+  assert.equal(approved.approved[0].ghostyleId, id);
+  const mediaPost = postStore.create(postDir, "Video", "ghostyles", { ghostyleId: id, sourceUploadId: "media-upload" });
+  const reopened = await (await fetch(action, request)).json();
+  assert.ok(reopened.ok);
+  assert.equal((await fetch(action, request)).status, 404);
+  assert.equal((await fetch(publicFile)).status, 404);
+  assert.equal(fs.existsSync(path.join(approvedDir, `ghostyle-${id}.png`)), false);
+  assert.deepEqual(deleted, [original.post.id]);
+  assert.deepEqual(postStore.list(postDir).map(post => post.id), [mediaPost.id]);
+  const pending = await (await fetch(api + "/" + reopened.submissionId, { headers: AUTH })).json();
+  assert.equal(pending.text, source);
+  assert.equal((await approve(base, reopened.submissionId)).status, 200);
+  assert.equal(await (await fetch(publicFile)).text(), source);
+
+  const legacy = ghostyle("legacy-approved");
+  fs.writeFileSync(path.join(ghostylesDirectory, legacy.id + ".json"), JSON.stringify(legacy));
+  const historical = await fetch(api + "/approved/" + legacy.id + "/reopen", request);
+  assert.equal(historical.status, 200);
+  assert.deepEqual((await historical.json()).federation, []);
 });
 
 test("the text of the announcement names the known tools only", () => {

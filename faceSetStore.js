@@ -8,7 +8,7 @@
  * `storage/face-sets/incoming/<id>/` before the review and in
  * `storage/face-sets/approved/<id>/` after it.
  *
- * States: `pending` → `approved` | `rejected` | `expired`, and any state →
+ * States: `pending` ↔ `approved` | `rejected` | `expired`, and any state →
  * `deleted` when the owner uses the delete token. When the pictures go, the
  * record keeps only its id, its state and its dates.
  */
@@ -110,6 +110,13 @@ function approve(directory, id, { frames, now } = {}) {
   }));
 }
 
+/** Start a fresh review window without changing the original receipt. */
+function reopen(directory, id, { now } = {}) {
+  return transition(directory, id, ["approved"], record => ({
+    ...record, status: "pending", reopenedAt: iso(now), moderatedAt: null
+  }));
+}
+
 /** The record of a set whose pictures are gone: no pose, no link, no app details. */
 function emptied(record, status, now) {
   return {
@@ -131,7 +138,7 @@ const markDeleted = (directory, id, { now } = {}) => transition(directory, id, [
 function findStale(directory, { pendingDays = PENDING_DAYS, now } = {}) {
   const cutoff = (now ? new Date(now).getTime() : Date.now()) - pendingDays * 24 * 60 * 60 * 1000;
   return listByStatus(directory, "pending").filter((record) => {
-    const at = Date.parse(record.createdAt);
+    const at = Date.parse(record.reopenedAt || record.createdAt);
     return Number.isFinite(at) && at < cutoff;
   });
 }
@@ -158,6 +165,7 @@ module.exports = {
   list,
   listByStatus,
   approve,
+  reopen,
   reject,
   expire,
   markDeleted,

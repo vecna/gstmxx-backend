@@ -55,8 +55,9 @@ are removed with the pictures.
 | `GET /api/face-sets/:id` | owner (`X-Delete-Token`) | State of the submission. Never a picture. |
 | `DELETE /api/face-sets/:id` | owner (`X-Delete-Token`) | Removes the pictures. |
 | `GET /api/admin/face-sets/` | Basic Auth | Review page. |
-| `GET /api/admin/face-sets/pending`, `/summary` | Basic Auth | Queue and counts. |
-| `GET /api/admin/face-sets/:id/frames/:file` | Basic Auth | One picture of a pending set. An accepted set has no preview. |
+| `GET /api/admin/face-sets/pending`, `/approved`, `/summary` | Basic Auth | Queue and counts. |
+| `GET /api/admin/face-sets/:id/frames/:file` | Basic Auth | One retained picture of a pending or approved set. |
+| `POST /api/admin/face-sets/:id/reopen` | Basic Auth | Send an empty JSON object to move an approved set back to review. |
 | `POST /api/admin/face-sets/:id/approve` | Basic Auth | Body `{ "drop": ["frame-03.jpg"] }` removes pictures first. The frontal picture cannot be dropped. |
 | `POST /api/admin/face-sets/:id/reject` | Basic Auth | Removes the pictures. |
 | `GET /api/research/:experiment/:version/…` | public | Files of a research set, only when its `dataset.json` says `"synthetic": true`. |
@@ -213,6 +214,17 @@ is, how old the person is, or if the sender is that person. The review is the
 only control for these points, and it cannot be a full control. Do not copy a
 picture out of the review page.
 
+Choose **Approved** to inspect retained pictures, most recent approval first.
+Select **Reopen review** and confirm to move a set back to **Pending**.
+The server keeps the original receipt date, owner token and private result
+link. Pictures removed during a previous review cannot be recovered.
+The new review expires 30 days after reopening.
+
+Reopening removes the set from server exports and clears private analysis
+files for the affected exports. Public aggregate files and the linked Fuzzer
+result stay unchanged. After accepting the set again, create a new export
+and rerun the analysis if needed.
+
 ## Export for the analysis
 
 ```sh
@@ -330,5 +342,5 @@ The route serves a folder only when its `dataset.json` says
 - `storage/face-sets/approved/`: a backup keeps a face after its owner deleted
   it, until the backup expires. Leave the folder out, or keep its backups
   encrypted and short-lived, and say the backup time in the consent text.
-- An accepted face set stays until its owner deletes it. The consent text
+- An accepted face set stays until its owner deletes it or a reviewer reopens it. The consent text
   gives no end date for the research. Decide one, and add it to the text.

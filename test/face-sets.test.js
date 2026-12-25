@@ -304,7 +304,7 @@ test("no public route lists face sets or returns a picture", async () => {
 // ---------------------------------------------------------------------------
 
 test("the review routes need the admin password", async () => {
-  for (const route of ["", "summary", "pending"]) {
+  for (const route of ["", "summary", "pending", "approved"]) {
     assert.equal((await fetch(`${base}/api/admin/face-sets/${route}`)).status, 401);
   }
   assert.equal((await fetch(`${base}/api/admin/face-sets/pending`, { headers: { Authorization: "Basic " + Buffer.from("mod:wrong").toString("base64") } })).status, 401);
@@ -313,7 +313,7 @@ test("the review routes need the admin password", async () => {
   assert.match(await page.text(), /Face sets for research/);
 });
 
-test("accept moves the pictures, can remove some of them, and closes the preview", async () => {
+test("accept keeps private previews only for retained pictures", async () => {
   plan = (buffers) => buffers.map(() => 1);
   const body = await (await send(manifest(4))).json();
   const admin = { headers: { Authorization: adminHeader, "Content-Type": "application/json" } };
@@ -336,7 +336,15 @@ test("accept moves the pictures, can remove some of them, and closes the preview
   assert.equal(fs.existsSync(path.join(dirs.incoming, body.faceSetId)), false);
   assert.deepEqual(fs.readdirSync(path.join(dirs.approved, body.faceSetId)).sort(), ["frame-00.jpg", "frame-01.jpg", "frame-03.jpg"]);
   assert.equal(store.read(directory, body.faceSetId).status, "approved");
-  assert.equal((await fetch(`${base}${item.frames[1].url}`, admin)).status, 404); // no preview after the review
+  const accepted = await fetch(`${base}/api/admin/face-sets/approved`, admin);
+  assert.match(accepted.headers.get("cache-control"), /no-store/);
+  const saved = (await accepted.json()).approved.find(entry => entry.id === body.faceSetId);
+  assert.equal(saved.frames.length, 3);
+  assert.ok(saved.moderatedAt);
+  assert.equal("deleteToken" in saved, false);
+  assert.equal((await fetch(base + saved.frames[1].url)).status, 401);
+  assert.equal((await fetch(base + saved.frames[1].url, admin)).status, 200);
+  assert.equal((await fetch(base + item.frames[2].url, admin)).status, 404);
   assert.equal((await post("approve", {})).status, 404);
 
   // The owner can still delete an accepted face set, and it leaves an earlier export too.
@@ -350,6 +358,50 @@ test("accept moves the pictures, can remove some of them, and closes the preview
   assert.equal(fs.existsSync(path.join(dirs.approved, body.faceSetId)), false);
   assert.equal(dataset().identities.some((identity) => identity.faceSetId === body.faceSetId), false);
   assert.equal(fs.existsSync(path.join(exported.folder, "faces", mine.id)), false);
+});
+
+test("reopen removes exported pictures, preserves links and allows another decision", async () => {
+  plan = buffers => buffers.map(() => 1);
+  const fuzzerResultId = "11111111-2222-4333-8444-555555555555";
+  const { faceSetId: id, deleteToken } = await (await send(manifest(3, { fuzzerResultId }))).json();
+  const url = `${base}/api/admin/face-sets/${id}/`;
+  const post = (action, data = {}) => fetch(url + action, {
+    method: "POST", headers: { Authorization: adminHeader, "Content-Type": "application/json" }, body: JSON.stringify(data)
+  });
+  assert.equal((await post("reopen")).status, 404);
+  assert.equal((await post("approve", { drop: ["frame-02.jpg"] })).status, 200);
+  const { folder } = exportFaceSets({ store, directory, dirs, name: "before-reopen" });
+  const dataset = () => JSON.parse(fs.readFileSync(path.join(folder, "dataset.json"), "utf8"));
+  const mine = dataset().identities.find(item => item.faceSetId === id);
+  assert.equal((await fetch(url + "reopen", { method: "POST" })).status, 401);
+  assert.equal((await (await post("reopen")).json()).status, "pending");
+  assert.equal((await post("reopen")).status, 404);
+  const pending = store.read(directory, id);
+  assert.equal(pending.linkedResultId, fuzzerResultId);
+  assert.equal(pending.deleteToken, deleteToken);
+  assert.equal(pending.moderatedAt, null);
+  assert.ok(pending.reopenedAt);
+  assert.deepEqual(fs.readdirSync(path.join(dirs.incoming, id)).sort(), ["frame-00.jpg", "frame-01.jpg"]);
+  assert.ok(!fs.existsSync(path.join(dirs.approved, id)));
+  assert.ok(!dataset().identities.some(item => item.faceSetId === id));
+  assert.ok(!fs.existsSync(path.join(folder, "faces", mine.id)));
+  assert.equal((await post("approve", { drop: ["frame-01.jpg"] })).status, 200);
+  assert.equal(store.read(directory, id).frames.length, 1);
+  assert.equal((await post("reopen")).status, 200);
+  assert.equal((await post("reject")).status, 200);
+  assert.equal((await post("reopen")).status, 404);
+  assert.equal((await fetch(url + "frames/frame-00.jpg", { headers: { Authorization: adminHeader } })).status, 404);
+});
+
+test("reopened sets have a new review window and retain their original date", () => {
+  const record = store.create(directory, { frames: [] }, { now: "2020-01-01" });
+  store.approve(directory, record.id, { now: "2020-01-02" });
+  const reopened = store.reopen(directory, record.id, { now: "2021-01-01" });
+  assert.equal(reopened.createdAt, record.createdAt);
+  const stale = now => store.findStale(directory, { now }).some(item => item.id === record.id);
+  assert.equal(stale("2021-01-30"), false);
+  assert.equal(stale("2021-02-01"), true);
+  store.expire(directory, record.id);
 });
 
 test("an owner delete also removes what the analysis made from the export", async () => {

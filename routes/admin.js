@@ -39,7 +39,7 @@ function moveAndCommit(moves, commit) {
       moved.push([from, to]);
     }
     const result = commit();
-    if (!result) throw new Error("The upload changed during review.");
+    if (!result) throw new Error("The record changed during review.");
     return result;
   } catch (error) {
     for (const [from, to] of moved.reverse()) fs.renameSync(to, from);
@@ -563,4 +563,4 @@ function createAdminRouter(ctx) {
   return router;
 }
 
-module.exports = { createAdminRouter, basicAuth, safeEqual };
+module.exports = { createAdminRouter, basicAuth, safeEqual, moveAndCommit };

@@ -936,12 +936,39 @@
         }
       }
     },
+    "/api/admin/face-sets/approved": {
+      "get": {
+        "tags": ["Admin"],
+        "summary": "Approved face sets with private preview URLs",
+        "security": [{ "adminBasic": [] }],
+        "responses": {
+          "200": { "description": "Approved sets, most recent approval first." },
+          "401": { "description": "Authentication required." }
+        }
+      }
+    },
+    "/api/admin/face-sets/{id}/reopen": {
+      "post": {
+        "tags": ["Admin"],
+        "summary": "Return an approved face set to review and remove it from private exports",
+        "security": [{ "adminBasic": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object" } } } },
+        "responses": {
+          "200": { "description": "Pending status, faceSetId and number of exports changed." },
+          "401": { "description": "Authentication required." },
+          "404": { "description": "Approved set not found." },
+          "415": { "description": "Send JSON from the admin page." },
+          "500": { "description": "Check the pictures and private exports." }
+        }
+      }
+    },
     "/api/admin/face-sets/{id}/frames/{file}": {
       "get": {
         "tags": [
           "Admin"
         ],
-        "summary": "One picture of a pending face set",
+        "summary": "One retained picture of a pending or approved face set",
         "security": [
           {
             "adminBasic": []
@@ -974,7 +1001,7 @@
             "description": "Authentication required."
           },
           "404": {
-            "description": "Not a picture of a pending face set."
+            "description": "Picture not found."
           }
         }
       }
@@ -1096,6 +1123,39 @@
             "content": { "application/json": { "schema": { "type": "object", "properties": { "ok": { "const": true }, "pending": { "type": "array", "items": { "type": "object" } } } } } }
           },
           "401": { "description": "Authentication required." }
+        }
+      }
+    },
+    "/api/admin/ghostyles/approved": {
+      "get": {
+        "tags": ["Admin"],
+        "summary": "List Ghostyles in the backend catalog",
+        "security": [{ "adminBasic": [] }],
+        "responses": { "200": { "description": "Approved Ghostyles." }, "401": { "description": "Authentication required." } }
+      }
+    },
+    "/api/admin/ghostyles/approved/{id}": {
+      "get": {
+        "tags": ["Admin"],
+        "summary": "Read the JSON text of an approved Ghostyle",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "security": [{ "adminBasic": [] }],
+        "responses": { "200": { "description": "Ghostyle JSON text." }, "401": { "description": "Authentication required." }, "404": { "description": "Approved Ghostyle not found." } }
+      }
+    },
+    "/api/admin/ghostyles/approved/{id}/reopen": {
+      "post": {
+        "tags": ["Admin"],
+        "summary": "Withdraw an approved Ghostyle and return it to the review queue",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object" } } } },
+        "security": [{ "adminBasic": [] }],
+        "responses": {
+          "200": { "description": "Pending submission ID and federation delivery reports." },
+          "401": { "description": "Authentication required." },
+          "404": { "description": "Approved Ghostyle not found." },
+          "409": { "description": "The queue is full or the Ghostyle is already under review." },
+          "415": { "description": "Send JSON from the admin page." }
         }
       }
     },

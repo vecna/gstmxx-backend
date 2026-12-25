@@ -205,8 +205,8 @@ before releasing the updated Local Fuzzer interface.
 
 Open **Fuzzer results** at `/api/admin/fuzzer-results/` to inspect public
 submissions, selected trial scores and notes. The authenticated list adds
-private links reported by contributors. Pending sets open in the review
-queue. Accepted sets show only their ID, status and picture count. Removing
+private links reported by contributors. Both pending and approved sets open in the
+corresponding private review view. Removing
 a set also removes its link. A submitted ID does not prove common authorship.
 New results appear immediately. Use **Withdraw from public research** and
 enter a private reason to hide a result, its notes and research links from
@@ -251,7 +251,9 @@ counted the faces. A picture with no face, or with more than one, is not
 saved. If the face check cannot run, the intake answers 503 and saves nothing.
 The pictures are private: no public route and no nginx alias reaches
 `storage/face-sets/`. A developer accepts or rejects each set on
-`/api/admin/face-sets/`. A set with no decision in 30 days is deleted.
+`/api/admin/face-sets/`. Use **Approved** to inspect retained pictures and **Reopen review**
+to return a set to **Pending**. The server deletes pending sets after 30 days
+from submission or reopening. See [review and export effects](tutorials/face-sets.md#review).
 
 The face check needs Python with MediaPipe, OpenCV, NumPy, the system
 EGL/OpenGL libraries and the `face_landmarker.task` model. Read
@@ -336,6 +338,13 @@ removes the file. The server keeps at most 200 Ghostyles for a review. The per-I
 limit is `GSTMXX_GHOSTYLE_SUBMIT_RATE_WINDOW_MS` (default one hour) and
 `GSTMXX_GHOSTYLE_SUBMIT_RATE_MAX` (default 10).
 
+Open **Approved** to inspect the Ghostyles in the backend catalog, including
+earlier approvals. **Reopen review** returns the JSON to **Pending** and
+withdraws the catalog entry, its local announcement and its preview.
+The server sends an ActivityPub Delete for the withdrawn announcement.
+Existing copies may remain in caches or on other servers. Accept the
+Ghostyle again to publish the same ID and send a new announcement.
+
 An accepted Ghostyle becomes a post of `@ghostyles` (`services/ghostyleAnnouncement.js`):
 its id, the tool that made it and a link that opens it in Ghostyle Showroom. The
 server cannot paint a Ghostyle, so the review page sends the preview as a PNG
@@ -370,9 +379,10 @@ Basic Auth /api/admin
 │   └── GET/POST /api/admin/compose -> admin/compose.html
 ├── routes/admin-face-sets.js (mounted first, on /api/admin/face-sets)
 │   ├── GET / -> admin/face-sets.html
-│   ├── GET /pending, /summary -> faceSetStore.js -> data/face-sets/*.json
-│   ├── GET /:id/frames/:file -> storage/face-sets/incoming/<id>/ (pending only)
+│   ├── GET /pending, /approved, /summary -> faceSetStore.js -> data/face-sets/*.json
+│   ├── GET /:id/frames/:file -> storage/face-sets/{incoming,approved}/<id>/
 │   ├── POST /:id/approve -> storage/face-sets/approved/<id>/
+│   ├── POST /:id/reopen -> storage/face-sets/incoming/<id>/
 │   └── POST /:id/reject -> pictures removed
 └── services/news.js -> services/preview.js
 ```

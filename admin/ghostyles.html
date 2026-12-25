@@ -24,6 +24,10 @@
       <a href="/api/admin/fuzzer-results/">Fuzzer results</a>
       <a href="/api/admin/compose">Compose</a>
     </nav>
+    <nav aria-label="Review status">
+      <a id="pending" href="/api/admin/ghostyles/">Pending</a>
+      <a id="approved" href="/api/admin/ghostyles/?status=approved">Approved</a>
+    </nav>
     <p id="rule">
       Accept a Ghostyle if its shapes form a makeup pattern. Reject words, symbols and insults.
       The preview shows the forehead at the top and the eyes in grey.
@@ -35,6 +39,10 @@
 
   <script type="module">
     const BASE = '/api/admin/ghostyles';
+    const approved = new URLSearchParams(location.search).get('status') === 'approved';
+    const queue = approved ? 'approved' : 'pending';
+    document.getElementById(queue).setAttribute('aria-current', 'page');
+    document.getElementById('rule').hidden = approved;
     const itemsEl = document.getElementById('items');
     const statusEl = document.getElementById('status');
     const notice = document.getElementById('notice');
@@ -108,7 +116,7 @@
 
     async function render(item) {
       const article = document.createElement('article');
-      const response = await fetch(`${BASE}/${item.submissionId}`);
+      const response = await fetch(approved ? `${BASE}/approved/${item.ghostyleId}` : `${BASE}/${item.submissionId}`);
       const full = await response.json();
       const previewBox = document.createElement('div');
       previewBox.className = 'preview';
@@ -122,9 +130,9 @@
       body.append(text('h2', item.ghostyleId));
       const generator = item.generator || {};
       const facts = [
-        `Received ${new Date(item.createdAt).toLocaleString()}`,
+        ...(approved ? [] : [`Received ${new Date(item.createdAt).toLocaleString()}`]),
         `Made with ${generator.tool || '?'}${generator.method ? ', ' + generator.method : ''}${generator.parent ? ', from ' + generator.parent : ''}`,
-        `${item.shapes} shapes, ${item.bytes} bytes`,
+        `${ghostyle?.shapes.length ?? '–'} shapes, ${new Blob([full.text || '']).size} bytes`,
       ];
       if (item.author) facts.push(`Author, public in the list: ${item.author}`);
       if (item.measured && Number.isFinite(item.measured.escape_rate)) {
@@ -135,6 +143,35 @@
       details.append(text('summary', 'JSON'), text('pre', full.text || ''));
       const actions = document.createElement('div');
       actions.className = 'actions';
+      if (approved) {
+        const reopen = text('button', 'Reopen review', 'reopen');
+        reopen.type = 'button';
+        reopen.addEventListener('click', async () => {
+          if (!confirm('Return this Ghostyle to Pending? This removes it from the public catalog, along with its announcement and preview.')) return;
+          reopen.disabled = true;
+          try {
+            const response = await fetch(`${BASE}/approved/${item.ghostyleId}/reopen`, {
+              method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}'
+            });
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.message || 'HTTP ' + response.status);
+            const incomplete = result.federation.some(delivery => delivery.ok === false || delivery.failures?.length > 0);
+            if (incomplete) {
+              notice.textContent = 'Returned to Pending. Some Fediverse servers could not be notified.';
+              await load(true);
+            } else {
+              location.assign(BASE + '/');
+            }
+          } catch (error) {
+            notice.textContent = error.message;
+            reopen.disabled = false;
+          }
+        });
+        actions.append(reopen);
+        body.append(details, actions);
+        article.append(body);
+        return article;
+      }
       const approve = text('button', 'Accept, publish and announce', 'approve');
       const reject = text('button', 'Reject', 'reject');
       approve.type = reject.type = 'button';
@@ -151,12 +188,14 @@
       statusEl.textContent = 'Loading…';
       refreshEl.disabled = true;
       try {
-        const response = await fetch(BASE + '/pending');
+        const response = await fetch(BASE + '/' + queue);
         const result = await response.json();
         if (!response.ok || !result.ok) throw new Error(result.message || 'HTTP ' + response.status);
-        const articles = await Promise.all(result.pending.map(render));
+        const articles = await Promise.all(result[queue].map(render));
         itemsEl.replaceChildren(...articles);
-        statusEl.textContent = `${articles.length} pending`;
+        if (!articles.length) itemsEl.textContent = 'No ' + queue + ' Ghostyles.';
+
+        statusEl.textContent = `${articles.length} ${queue}`;
       } catch (error) {
         statusEl.textContent = 'Load failed';
         notice.textContent = error.message;
@@ -166,6 +205,7 @@
     }
 
     refreshEl.addEventListener('click', () => load());
+    window.addEventListener('pageshow', event => { if (event.persisted) load(); });
     void load();
   </script>
 </body>

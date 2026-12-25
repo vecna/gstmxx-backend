@@ -24,16 +24,26 @@
       <a href="/api/admin/fuzzer-results/">Fuzzer results</a>
       <a href="/api/admin/compose">Compose</a>
     </nav>
+    <nav aria-label="Review status">
+      <a id="pending" href="/api/admin/face-sets/">Pending</a>
+      <a id="approved" href="/api/admin/face-sets/?status=approved">Approved</a>
+    </nav>
     <p id="rule">
       These pictures are private and used for research. Keep only clear pictures of the same person's face.
       Select pictures to remove before you accept the set. The yellow border marks the frontal picture.
       Reject the set if that picture is wrong. The server deletes sets still waiting for review after <span id="days">30</span> days.
     </p>
+    <p id="approvedRule" hidden>These pictures are private. Reopen a set to remove pictures or reject the set.</p>
     <p id="notice" role="status"></p>
     <section id="items" aria-label="Face sets for research"></section>
   </main>
 
   <script>
+    const approved = new URLSearchParams(location.search).get('status') === 'approved';
+    const queue = approved ? 'approved' : 'pending';
+    document.getElementById(queue).setAttribute('aria-current', 'page');
+    document.getElementById('rule').hidden = approved;
+    document.getElementById('approvedRule').hidden = !approved;
     const itemsEl = document.getElementById('items');
     const statusEl = document.getElementById('status');
     const notice = document.getElementById('notice');
@@ -48,6 +58,8 @@
 
     async function decide(item, action, article) {
       refreshEl.disabled = true;
+      const buttons = article.querySelectorAll('button');
+      buttons.forEach(button => { button.disabled = true; });
       try {
         const drop = action === 'approve'
           ? [...article.querySelectorAll('input[type=checkbox]:checked')].map((box) => box.value)
@@ -57,6 +69,10 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(action === 'approve' ? { drop } : {})
         });
+        if (action === 'reopen') {
+          location.assign('/api/admin/face-sets/#' + item.id);
+          return;
+        }
         notice.textContent = action === 'approve'
           ? `Accepted ${item.id}: ${body.frames} picture(s) kept, ${body.removed} removed.`
           : `Rejected ${item.id}.`;
@@ -64,6 +80,7 @@
       } catch (error) {
         notice.textContent = error.message;
       } finally {
+        buttons.forEach(button => { button.disabled = false; });
         refreshEl.disabled = false;
       }
     }
@@ -78,7 +95,8 @@
       meta.textContent = [
         item.label ? `Film: ${item.label.title} | Actor: ${item.label.actor}` : 'Volunteer',
         `Received: ${item.createdAt}`,
-        `Deleted if not accepted before: ${item.expiresAt}`,
+        ...(item.reopenedAt ? [`Reopened: ${item.reopenedAt}`] : []),
+        approved ? `Approved: ${item.moderatedAt}` : `Deleted if not accepted before: ${item.expiresAt}`,
         `App: ${item.appVersion || 'unknown'}`,
         `Pictures dropped at intake: ${item.droppedFrames}`
       ].join(' | ');
@@ -95,11 +113,12 @@
         const figure = document.createElement('figure');
         if (frame.anchor) figure.className = 'anchor';
         const img = document.createElement('img');
+        if (approved) img.loading = 'lazy';
         img.src = frame.url;
         img.alt = `${frame.file} of face set ${item.id}`;
         const caption = document.createElement('figcaption');
         caption.textContent = `${frame.anchor ? 'frontal · ' : ''}yaw ${frame.yaw}° pitch ${frame.pitch}°`;
-        if (!frame.anchor) {
+        if (!approved && !frame.anchor) {
           const label = document.createElement('label');
           const box = document.createElement('input');
           box.type = 'checkbox';
@@ -113,6 +132,20 @@
       }
       const actions = document.createElement('div');
       actions.className = 'actions';
+      if (approved) {
+        const reopen = document.createElement('button');
+        reopen.className = 'reopen';
+        reopen.type = 'button';
+        reopen.textContent = 'Reopen review';
+        reopen.addEventListener('click', () => {
+          if (confirm('Return this set to Pending? This removes the set from server exports and clears private analysis files in those exports. Public statistics stay unchanged. Review it within ' + document.getElementById('days').textContent + ' days or the server will delete it.')) {
+            decide(item, 'reopen', article);
+          }
+        });
+        actions.append(reopen);
+        article.append(title, meta, frames, actions);
+        return article;
+      }
       const approve = document.createElement('button');
       approve.className = 'approve';
       approve.type = 'button';
@@ -134,20 +167,23 @@
       refreshEl.disabled = true;
       itemsEl.replaceChildren();
       try {
-        const [pending, summary] = await Promise.all([
-          requestJson('/api/admin/face-sets/pending'),
+        const [data, summary] = await Promise.all([
+          requestJson('/api/admin/face-sets/' + queue),
           requestJson('/api/admin/face-sets/summary')
         ]);
         document.getElementById('days').textContent = summary.pendingDays;
         const c = summary.counts;
-        statusEl.textContent = `${c.pending} pending`;
-        const line = `${c.approved} accepted, ${c.rejected} rejected, ${c.expired} expired, ${c.deleted} deleted by the owner.`;
+        document.getElementById('pending').textContent = `Pending (${c.pending})`;
+        document.getElementById('approved').textContent = `Approved (${c.approved})`;
+        statusEl.textContent = `${c[queue]} ${queue}`;
+        const line = `${c.rejected} rejected, ${c.expired} expired, ${c.deleted} deleted by the owner.`;
         notice.textContent = keepStatus ? `${notice.textContent} ${line}` : line;
-        itemsEl.append(...pending.pending.map(renderItem));
+        itemsEl.append(...data[queue].map(renderItem));
+        if (!data[queue].length) itemsEl.textContent = 'No ' + queue + ' face sets.';
         if (!keepStatus && location.hash) {
           const target = document.getElementById(location.hash.slice(1));
           if (target?.matches('article')) target.scrollIntoView({ block: 'center' });
-          else notice.textContent += ' This set is no longer pending.';
+          else notice.textContent += ' This set is no longer ' + queue + '.';
         }
       } catch (error) {
         statusEl.textContent = 'Load failed';
@@ -158,6 +194,7 @@
     }
 
     refreshEl.addEventListener('click', () => load());
+    window.addEventListener('pageshow', event => { if (event.persisted) load(); });
     load();
   </script>
 </body>
