@@ -18,13 +18,25 @@ const path = require("node:path");
 const NAME = /^[a-z0-9][a-z0-9.-]{0,63}$/;
 
 /**
- * Files that the analysis writes in an export, with data for each person:
- * the face descriptors (`measurements.json`), a row for each identity
- * (`results.json`) and painted pictures (`composites/`). When a person deletes
- * a face set, these files are removed whole: the analysis must run again.
- * `results.public.json` has sums and rates only, and it stays.
+ * True for a file or a folder that the analysis writes in an export with data
+ * for each person: the face descriptors (`measurements.json`, and one
+ * `measurements.<engine>.json` for each other recognition model), a row for
+ * each identity (`results.json`, `results.<engine>.json`) and painted pictures
+ * (`composites/`). When a person deletes a face set, these files are removed
+ * whole: the analysis must run again.
+ *
+ * It is a rule and not a list of names, so the file of a new recognition model
+ * is removed too. A `results*.public.json` has sums and rates only, and it
+ * stays. A measurements file always has descriptors: it has no public form.
+ *
+ * @param {string} name - Name of an entry of the export folder.
+ * @returns {boolean}
  */
-const DERIVED_PRIVATE = ["measurements.json", "results.json", "composites"];
+function isDerivedPrivate(name) {
+  if (name === "composites") return true;
+  if (/^measurements.*\.json$/i.test(name)) return true;
+  return /^results.*\.json$/i.test(name) && !/\.public\.json$/i.test(name);
+}
 
 /**
  * Write a new export. A folder with the same name is replaced.
@@ -106,7 +118,9 @@ function purgeFromExports(exportsDir, faceSetId) {
     for (const identity of gone) {
       if (/^\d{3,}$/.test(String(identity.id))) fs.rmSync(path.join(exportsDir, name, "faces", identity.id), { recursive: true, force: true });
     }
-    for (const derived of DERIVED_PRIVATE) fs.rmSync(path.join(exportsDir, name, derived), { recursive: true, force: true });
+    for (const entry of fs.readdirSync(path.join(exportsDir, name))) {
+      if (isDerivedPrivate(entry)) fs.rmSync(path.join(exportsDir, name, entry), { recursive: true, force: true });
+    }
     dataset.identities = dataset.identities.filter((identity) => identity.faceSetId !== faceSetId);
     dataset.removedAfterExport = (dataset.removedAfterExport || 0) + gone.length;
     fs.writeFileSync(file, `${JSON.stringify(dataset, null, 1)}\n`, { mode: 0o600 });
@@ -115,4 +129,4 @@ function purgeFromExports(exportsDir, faceSetId) {
   return changed;
 }
 
-module.exports = { exportFaceSets, purgeFromExports, DERIVED_PRIVATE };
+module.exports = { exportFaceSets, purgeFromExports };

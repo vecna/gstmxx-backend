@@ -369,12 +369,26 @@ test("an owner delete also removes what the analysis made from the export", asyn
   fs.mkdirSync(path.join(inExport("composites"), "some-ghostyle", "001"), { recursive: true });
   fs.writeFileSync(path.join(inExport("composites"), "some-ghostyle", "001", "frame-00.jpg"), picture(0));
   fs.writeFileSync(path.join(other.folder, "measurements.json"), "{}");
+  // The same files from the other recognition models. A model that this test does not know is removed too.
+  const engines = ["yunet-sface", "scrfd-arcface", "a-later-model"];
+  for (const engine of engines) {
+    fs.writeFileSync(inExport(`measurements.${engine}.json`), JSON.stringify({ images: [{ identity: "001", clean: { descriptor: [0.6, 0.8] } }] }));
+    fs.writeFileSync(inExport(`results.${engine}.json`), JSON.stringify({ perIdentity: [{ id: "001" }] }));
+    fs.writeFileSync(inExport(`results.${engine}.public.json`), JSON.stringify({ public: true, counts: { identities: 2 } }));
+  }
 
   const removed = await fetch(`${base}/api/face-sets/${first.faceSetId}`, { method: "DELETE", headers: { "X-Delete-Token": first.deleteToken } });
   assert.equal(removed.status, 200);
   for (const name of ["measurements.json", "results.json", "composites"]) assert.equal(fs.existsSync(inExport(name)), false, name);
   assert.equal(fs.existsSync(path.join(other.folder, "measurements.json")), false);
   assert.equal(fs.existsSync(inExport("results.public.json")), true); // sums only
+  for (const engine of engines) {
+    assert.equal(fs.existsSync(inExport(`measurements.${engine}.json`)), false, engine);
+    assert.equal(fs.existsSync(inExport(`results.${engine}.json`)), false, engine);
+    assert.equal(fs.existsSync(inExport(`results.${engine}.public.json`)), true, engine);
+  }
+  // What stays: the face set, and the files with sums only.
+  assert.deepEqual(fs.readdirSync(exported.folder).sort(), ["dataset.json", "faces", "results.public.json", ...engines.map((engine) => `results.${engine}.public.json`)].sort());
   const left = JSON.parse(fs.readFileSync(inExport("dataset.json"), "utf8"));
   assert.equal(left.identities.some((identity) => identity.faceSetId === first.faceSetId), false);
   assert.equal(left.identities.some((identity) => identity.faceSetId === second.faceSetId), true);
